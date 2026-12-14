@@ -1,0 +1,21 @@
+[package]
+name = "farai-utils-sandbox-summary"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[lib]
+doctest = false
+
+[features]
+
+[dependencies]
+farai-protocol = { workspace = true }
+farai-utils-path-uri = { workspace = true }
+
+[dev-dependencies]
+farai-utils-absolute-path = { workspace = true }
+pretty_assertions = { workspace = true }
+
+[lints]
+workspace = true

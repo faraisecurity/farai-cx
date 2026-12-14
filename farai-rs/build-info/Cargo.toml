@@ -1,0 +1,26 @@
+[package]
+edition = { workspace = true }
+license = { workspace = true }
+name = "farai-build-info"
+version = { workspace = true }
+
+[lib]
+doctest = false
+name = "farai_build_info"
+path = "src/lib.rs"
+
+[features]
+
+[dependencies]
+farai-install-context = { workspace = true }
+semver = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["derive"] }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

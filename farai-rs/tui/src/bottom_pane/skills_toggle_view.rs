@@ -1,0 +1,363 @@
+use crossterm::event::KeyCode;
+use crossterm::event::KeyEvent;
+use crossterm::event::KeyModifiers;
+use ratatui::buffer::Buffer;
+use ratatui::layout::Constraint;
+use ratatui::layout::Layout;
+use ratatui::layout::Rect;
+use ratatui::style::Stylize;
+use ratatui::text::Line;
+use ratatui::widgets::Block;
+use ratatui::widgets::Paragraph;
+use ratatui::widgets::Widget;
+use ratatui::widgets::Wrap;
+
+use crate::app_event::AppEvent;
+use crate::app_event_sender::AppEventSender;
+use crate::clipboard_paste::normalize_pasted_search_query;
+use crate::key_hint;
+use crate::key_hint::KeyBindingListExt;
+use crate::key_hint::ShortcutHint;
+use crate::key_hint::is_plain_text_key_event;
+use crate::keymap::ListAction;
+use crate::keymap::ListKeymap;
+use crate::render::renderable::ColumnRenderable;
+use crate::render::renderable::Renderable;
+use crate::skills_helpers::match_skill;
+use crate::style::user_message_style;
+use farai_utils_path_uri::PathUri;
+
+use super::CancellationEvent;
+use super::bottom_pane_view::BottomPaneView;
+use super::picker_rows::render_rows_single_line;
+use super::popup_consts::MAX_POPUP_ROWS;
+use super::scroll_state::ScrollState;
+use super::selection_popup_common::GenericDisplayRow;
+
+const SEARCH_PLACEHOLDER: &str = "Type to search skills";
+
+pub(crate) struct SkillsToggleItem {
+    pub name: String,
+    pub skill_name: String,
+    pub description: String,
+    pub enabled: bool,
+    pub path: PathUri,
+}
+
+pub(crate) struct SkillsToggleView {
+    items: Vec<SkillsToggleItem>,
+    state: ScrollState,
+    complete: bool,
+    app_event_tx: AppEventSender,
+    header: Box<dyn Renderable>,
+    footer_hint: Line<'static>,
+    search_query: String,
+    filtered_indices: Vec<usize>,
+    keymap: ListKeymap,
+}
+
+impl SkillsToggleView {
+    pub(crate) fn new(
+        items: Vec<SkillsToggleItem>,
+        app_event_tx: AppEventSender,
+        keymap: ListKeymap,
+    ) -> Self {
+        let mut header = ColumnRenderable::new();
+        header.push(
+            Paragraph::new(Line::from("Enable/Disable Skills".bold())).wrap(Wrap { trim: false }),
+        );
+        header.push(
+            Paragraph::new(Line::from(
+                "Turn skills on or off. Your changes are saved automatically.".dim(),
+            ))
+            .wrap(Wrap { trim: false }),
+        );
+
+        let mut view = Self {
+            items,
+            state: ScrollState::new(),
+            complete: false,
+            app_event_tx,
+            header: Box::new(header),
+            footer_hint: skills_toggle_hint_line(&keymap),
+            search_query: String::new(),
+            filtered_indices: Vec::new(),
+            keymap,
+        };
+        view.apply_filter();
+        view
+    }
+
+    fn visible_len(&self) -> usize {
+        self.filtered_indices.len()
+    }
+
+    fn max_visible_rows(len: usize) -> usize {
+        MAX_POPUP_ROWS.min(len.max(1))
+    }
+
+    fn apply_filter(&mut self) {
+        // Filter + sort while preserving the current selection when possible.
+        let previously_selected = self
+            .state
+            .selected_idx
+            .and_then(|visible_idx| self.filtered_indices.get(visible_idx).copied());
+
+        let filter = self.search_query.trim();
+        if filter.is_empty() {
+            self.filtered_indices = (0..self.items.len()).collect();
+        } else {
+            let mut matches: Vec<(usize, i32)> = Vec::new();
+            for (idx, item) in self.items.iter().enumerate() {
+                let display_name = item.name.as_str();
+                if let Some((_indices, score)) = match_skill(filter, display_name, &item.skill_name)
+                {
+                    matches.push((idx, score));
+                }
+            }
+
+            matches.sort_by(|a, b| {
+                a.1.cmp(&b.1).then_with(|| {
+                    let an = self.items[a.0].name.as_str();
+                    let bn = self.items[b.0].name.as_str();
+                    an.cmp(bn)
+                })
+            });
+
+            self.filtered_indices = matches.into_iter().map(|(idx, _score)| idx).collect();
+        }
+
+        let len = self.filtered_indices.len();
+        self.state.selected_idx = previously_selected
+            .and_then(|actual_idx| {
+                self.filtered_indices
+                    .iter()
+                    .position(|idx| *idx == actual_idx)
+            })
+            .or_else(|| (len > 0).then_some(0));
+
+        let visible = Self::max_visible_rows(len);
+        self.state.clamp_selection(len);
+        self.state.ensure_visible(len, visible);
+    }
+
+    fn build_rows(&self) -> Vec<GenericDisplayRow> {
+        self.filtered_indices
+            .iter()
+            .enumerate()
+            .filter_map(|(visible_idx, actual_idx)| {
+                self.items.get(*actual_idx).map(|item| {
+                    let is_selected = self.state.selected_idx == Some(visible_idx);
+                    let prefix = if is_selected { '›' } else { ' ' };
+                    let marker = if item.enabled { 'x' } else { ' ' };
+                    let item_name = &item.name;
+                    let name = format!("{prefix} [{marker}] {item_name}");
+                    GenericDisplayRow {
+                        selection_style: Some(super::picker_style::selection_style()),
+                        name,
+                        description: Some(item.description.clone()),
+                        ..Default::default()
+                    }
+                })
+            })
+            .collect()
+    }
+
+    fn toggle_selected(&mut self) {
+        let Some(idx) = self.state.selected_idx else {
+            return;
+        };
+        let Some(actual_idx) = self.filtered_indices.get(idx).copied() else {
+            return;
+        };
+        let Some(item) = self.items.get_mut(actual_idx) else {
+            return;
+        };
+
+        item.enabled = !item.enabled;
+        self.app_event_tx.send(AppEvent::SetSkillEnabled {
+            path: item.path.clone(),
+            enabled: item.enabled,
+        });
+    }
+
+    fn close(&mut self) {
+        if self.complete {
+            return;
+        }
+        self.complete = true;
+        self.app_event_tx.send(AppEvent::ManageSkillsClosed);
+    }
+
+    fn rows_height(&self, rows: &[GenericDisplayRow]) -> u16 {
+        (rows.len().clamp(/*min*/ 1, MAX_POPUP_ROWS) as u16).saturating_add(/*rhs*/ 2)
+    }
+}
+
+impl BottomPaneView for SkillsToggleView {
+    fn keymap_contexts(&self) -> crate::keymap::KeymapContextSet {
+        crate::keymap::KeymapContextSet::new(crate::keymap::KeymapContext::List)
+    }
+
+    fn handle_key_event(&mut self, key_event: KeyEvent) {
+        // Printable characters always feed search. Movement aliases such as
+        // plain j/k only apply through non-text events or modified bindings.
+        let allow_plain_char_navigation = !is_plain_text_key_event(key_event);
+
+        if allow_plain_char_navigation
+            && let Some(action) = self.keymap.vertical_action_for(key_event)
+        {
+            let len = self.visible_len();
+            self.state
+                .apply_vertical_action(action, len, Self::max_visible_rows(len));
+            return;
+        }
+
+        match key_event {
+            KeyEvent {
+                code: KeyCode::Backspace,
+                ..
+            } => {
+                self.search_query.pop();
+                self.apply_filter();
+            }
+            KeyEvent {
+                code: KeyCode::Char(' '),
+                modifiers: KeyModifiers::NONE,
+                ..
+            } => self.toggle_selected(),
+            _ if self.keymap.accept.is_pressed(key_event) => self.toggle_selected(),
+            _ if self.keymap.cancel.is_pressed(key_event) => {
+                self.on_ctrl_c();
+            }
+            KeyEvent {
+                code: KeyCode::Char(c),
+                modifiers,
+                ..
+            } if !modifiers.contains(KeyModifiers::CONTROL)
+                && !modifiers.contains(KeyModifiers::ALT) =>
+            {
+                self.search_query.push(c);
+                self.apply_filter();
+            }
+            _ => {}
+        }
+    }
+
+    fn handle_paste(&mut self, pasted: String) -> bool {
+        let Some(pasted) = normalize_pasted_search_query(&pasted) else {
+            return false;
+        };
+        self.search_query.push_str(&pasted);
+        self.apply_filter();
+        true
+    }
+
+    fn is_complete(&self) -> bool {
+        self.complete
+    }
+
+    fn on_ctrl_c(&mut self) -> CancellationEvent {
+        self.close();
+        CancellationEvent::Handled
+    }
+}
+
+impl Renderable for SkillsToggleView {
+    fn desired_height(&self, width: u16) -> u16 {
+        let rows = self.build_rows();
+        let rows_height = self.rows_height(&rows);
+
+        let mut height = self.header.desired_height(width.saturating_sub(4));
+        height = height.saturating_add(rows_height + 3);
+        height = height.saturating_add(2);
+        height.saturating_add(
+            super::selection_popup_common::wrap_styled_line(
+                &self.footer_hint,
+                width.saturating_sub(/*rhs*/ 2),
+            )
+            .len() as u16,
+        )
+    }
+
+    fn render(&self, area: Rect, buf: &mut Buffer) {
+        if area.height == 0 || area.width == 0 {
+            return;
+        }
+
+        let hint_lines = super::selection_popup_common::wrap_styled_line(
+            &self.footer_hint,
+            area.width.saturating_sub(/*rhs*/ 2),
+        );
+        let [content_area, footer_area] = Layout::vertical([
+            Constraint::Fill(1),
+            Constraint::Length(hint_lines.len() as u16),
+        ])
+        .areas(area);
+
+        Block::default()
+            .style(user_message_style())
+            .render(content_area, buf);
+
+        let header_height = self
+            .header
+            .desired_height(content_area.width.saturating_sub(4));
+        let rows = self.build_rows();
+        let rows_height = self.rows_height(&rows);
+        let [header_area, search_area, render_area] =
+            super::picker_rows::layout(content_area, header_height, /*search*/ 1, rows_height);
+
+        self.header.render(header_area, buf);
+
+        if search_area.height > 0 {
+            let query_span = if self.search_query.is_empty() {
+                SEARCH_PLACEHOLDER.dim()
+            } else {
+                self.search_query.clone().into()
+            };
+            Line::from(query_span).render(search_area, buf);
+        }
+
+        if render_area.height > 0 {
+            render_rows_single_line(
+                render_area,
+                buf,
+                &rows,
+                &self.state,
+                render_area.height as usize,
+                "no matches",
+            );
+        }
+
+        let hint_area = Rect {
+            x: footer_area.x + 2,
+            y: footer_area.y,
+            width: footer_area.width.saturating_sub(2),
+            height: footer_area.height,
+        };
+        Paragraph::new(hint_lines).dim().render(hint_area, buf);
+    }
+}
+
+fn skills_toggle_hint_line(keymap: &ListKeymap) -> Line<'static> {
+    let space = key_hint::plain(KeyCode::Char(' '));
+    let accept = keymap
+        .primary_hint(ListAction::Accept)
+        .filter(|binding| *binding != ShortcutHint::Single(space));
+    let cancel = keymap.primary_hint(ListAction::Cancel);
+
+    let mut toggle = space.display_label();
+    if let Some(accept) = accept {
+        toggle.push('/');
+        toggle.push_str(&accept.display_label());
+    }
+    let mut spans = key_hint::key_label_spans(&toggle);
+    spans.push(" toggle".dim());
+    if let Some(cancel) = cancel {
+        spans.push(" · ".dim());
+        spans.extend(cancel.spans());
+        spans.push(" close".dim());
+    }
+    spans.into()
+}
+

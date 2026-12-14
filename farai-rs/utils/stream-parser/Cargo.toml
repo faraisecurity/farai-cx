@@ -1,0 +1,16 @@
+[package]
+name = "farai-utils-stream-parser"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[lib]
+doctest = false
+
+[features]
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+
+[lints]
+workspace = true

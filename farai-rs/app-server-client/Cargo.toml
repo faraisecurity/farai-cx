@@ -1,0 +1,54 @@
+[package]
+name = "farai-app-server-client"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[lib]
+name = "farai_app_server_client"
+path = "src/lib.rs"
+doctest = false
+
+[features]
+default = []
+
+[dependencies]
+farai-app-server-remote-client = { workspace = true }
+farai-api = { workspace = true, optional = true }
+farai-app-server-protocol = { workspace = true }
+farai-arg0 = { workspace = true, optional = true }
+farai-cloud-client = { workspace = true }
+farai-config = { workspace = true }
+farai-core-config = { workspace = true }
+farai-core-plugin-common = { workspace = true }
+farai-exec-server = { workspace = true, optional = true }
+farai-features = { workspace = true, optional = true }
+farai-git-utils = { workspace = true, optional = true }
+farai-http-client = { workspace = true }
+farai-otel = { workspace = true }
+farai-protocol = { workspace = true }
+farai-utils-absolute-path = { workspace = true }
+farai-utils-home-dir = { workspace = true }
+color-eyre = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["sync", "time", "rt"] }
+toml = { workspace = true, optional = true }
+tracing = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+h2 = "0.4.19"
+http = { workspace = true }
+farai-uds = { workspace = true }
+tokio-tungstenite = { workspace = true }
+pretty_assertions = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+wiremock = { workspace = true }
+
+[lints]
+workspace = true

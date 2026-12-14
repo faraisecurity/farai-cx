@@ -1,0 +1,21 @@
+[package]
+name = "farai-utils-home-dir"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[lib]
+doctest = false
+
+[features]
+
+[dependencies]
+farai-utils-absolute-path = { workspace = true }
+dirs = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

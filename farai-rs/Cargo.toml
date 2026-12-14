@@ -1,0 +1,405 @@
+[workspace]
+resolver = "2"
+members = [
+    "agent-roles",
+    "ansi-escape",
+    "app-server-client",
+    "app-server-daemon",
+    "app-server-protocol",
+    "app-server-protocol-noop-macros",
+    "app-server-remote-client",
+    "app-server-transport",
+    "apply-patch",
+    "arg0",
+    "async-utils",
+    "build-info",
+    "cli",
+    "cloud-client",
+    "config",
+    "connectors",
+    "context-fragments",
+    "core-config",
+    "core-plugin-common",
+    "exec",
+    "exec-server",
+    "exec-server-protocol",
+    "execpolicy",
+    "execpolicy-rules",
+    "ext/items",
+    "farai-api",
+    "farai-client",
+    "farai-experimental-api-macros",
+    "features",
+    "file-search",
+    "file-system",
+    "file-watcher",
+    "git-utils",
+    "guardian-budget-types",
+    "history",
+    "http-client",
+    "http-headers-helper",
+    "install-context",
+    "keyring-store",
+    "linux-sandbox",
+    "lmstudio",
+    "message-history",
+    "model-provider-info",
+    "mxc-sandbox",
+    "network-policy-types",
+    "network-proxy",
+    "ollama",
+    "otel",
+    "platform-client",
+    "plugin",
+    "process-hardening",
+    "protocol",
+    "realtime-webrtc",
+    "sandboxing",
+    "secrets",
+    "shell-command",
+    "skills",
+    "terminal-detection",
+    "thread-context-ids",
+    "tui",
+    "uds",
+    "user-input",
+    "utils/absolute-path",
+    "utils/approval-presets",
+    "utils/cache",
+    "utils/cached-str",
+    "utils/cli",
+    "utils/elapsed",
+    "utils/fuzzy-match",
+    "utils/home-dir",
+    "utils/image",
+    "utils/model-facing-id",
+    "utils/oss",
+    "utils/output-truncation",
+    "utils/path-uri",
+    "utils/path-utils",
+    "utils/plugins",
+    "utils/process",
+    "utils/pty",
+    "utils/redacted-string",
+    "utils/rustls-provider",
+    "utils/sandbox-summary",
+    "utils/sleep-inhibitor",
+    "utils/stream-parser",
+    "utils/string",
+    "websocket-auth",
+    "websocket-client",
+    "windows-sandbox-rs",
+    "worktree",
+]
+
+[workspace.package]
+edition = "2024"
+license = "Apache-2.0"
+version = "0.0.0"
+
+[workspace.dependencies]
+age = "0.12.1"
+ansi-to-tui = "8.0.1"
+anyhow = "1"
+arboard = { version = "3.7", features = ["wayland-data-control"] }
+arc-swap = "1.9.0"
+assert_cmd = "2"
+assert_matches = "1.5.0"
+async-channel = "2.3.1"
+async-io = "2.6.0"
+async-stream = "0.3.6"
+aws-credential-types = "1"
+aws-sigv4 = "1"
+axum = { version = "0.8", default-features = false }
+base64 = "0.22.1"
+blake3 = "1.8.2"
+bytes = "1.10.1"
+caseless = "0.2.2"
+chardetng = "0.1.17"
+chrono = "0.4.43"
+clap = "4"
+clap_complete = "4"
+clatter = { version = "2.2.0", default-features = false, features = ["alloc", "getrandom", "use-25519", "use-aes-gcm", "use-rust-crypto-ml-kem", "use-sha"] }
+color-eyre = "0.6.3"
+constant_time_eq = "0.3.1"
+crossbeam-channel = "0.5.15"
+crossterm = "0.29.0"
+ctor = "0.6.3"
+derive_more = "2"
+diffy = "0.4.2"
+dirs = "6"
+divan = "0.1.21"
+dns-lookup = "3.0.1"
+dotenvy = "0.15.7"
+dunce = "1.0.4"
+encoding_rs = "0.8.35"
+eventsource-stream = "0.2.3"
+farai-agent-roles = { path = "agent-roles" }
+farai-ansi-escape = { path = "ansi-escape" }
+farai-api = { path = "farai-api" }
+farai-app-server-client = { path = "app-server-client" }
+farai-app-server-daemon = { path = "app-server-daemon" }
+farai-app-server-protocol = { path = "app-server-protocol" }
+farai-app-server-protocol-noop-macros = { path = "app-server-protocol-noop-macros" }
+farai-app-server-remote-client = { path = "app-server-remote-client" }
+farai-app-server-transport = { path = "app-server-transport" }
+farai-apply-patch = { path = "apply-patch" }
+farai-arg0 = { path = "arg0" }
+farai-async-utils = { path = "async-utils" }
+farai-build-info = { path = "build-info" }
+farai-client = { path = "farai-client" }
+farai-cloud-client = { path = "cloud-client" }
+farai-config = { path = "config" }
+farai-connectors = { path = "connectors" }
+farai-context-fragments = { path = "context-fragments" }
+farai-core-config = { path = "core-config" }
+farai-core-plugin-common = { path = "core-plugin-common" }
+farai-exec = { path = "exec" }
+farai-exec-server = { path = "exec-server" }
+farai-exec-server-protocol = { path = "exec-server-protocol" }
+farai-execpolicy = { path = "execpolicy" }
+farai-execpolicy-rules = { path = "execpolicy-rules" }
+farai-experimental-api-macros = { path = "farai-experimental-api-macros" }
+farai-extension-items = { path = "ext/items" }
+farai-features = { path = "features" }
+farai-file-search = { path = "file-search" }
+farai-file-system = { path = "file-system" }
+farai-file-watcher = { path = "file-watcher" }
+farai-git-utils = { path = "git-utils" }
+farai-guardian-budget-types = { path = "guardian-budget-types" }
+farai-history = { path = "history" }
+farai-http-client = { path = "http-client" }
+farai-http-headers-helper = { path = "http-headers-helper" }
+farai-install-context = { path = "install-context" }
+farai-keyring-store = { path = "keyring-store" }
+farai-linux-sandbox = { path = "linux-sandbox" }
+farai-lmstudio = { path = "lmstudio" }
+farai-message-history = { path = "message-history" }
+farai-model-provider-info = { path = "model-provider-info" }
+farai-mxc-sandbox = { path = "mxc-sandbox" }
+farai-network-policy-types = { path = "network-policy-types" }
+farai-network-proxy = { path = "network-proxy" }
+farai-ollama = { path = "ollama" }
+farai-otel = { path = "otel" }
+farai-platform-client = { path = "platform-client" }
+farai-plugin = { path = "plugin" }
+farai-process-hardening = { path = "process-hardening" }
+farai-protocol = { path = "protocol" }
+farai-realtime-webrtc = { path = "realtime-webrtc" }
+farai-sandboxing = { path = "sandboxing" }
+farai-secrets = { path = "secrets" }
+farai-shell-command = { path = "shell-command" }
+farai-skills = { path = "skills" }
+farai-terminal-detection = { path = "terminal-detection" }
+farai-thread-context-ids = { path = "thread-context-ids" }
+farai-tui = { path = "tui" }
+farai-uds = { path = "uds" }
+farai-user-input = { path = "user-input" }
+farai-utils-absolute-path = { path = "utils/absolute-path" }
+farai-utils-approval-presets = { path = "utils/approval-presets" }
+farai-utils-cache = { path = "utils/cache" }
+farai-utils-cached-str = { path = "utils/cached-str" }
+farai-utils-cli = { path = "utils/cli" }
+farai-utils-elapsed = { path = "utils/elapsed" }
+farai-utils-fuzzy-match = { path = "utils/fuzzy-match" }
+farai-utils-home-dir = { path = "utils/home-dir" }
+farai-utils-image = { path = "utils/image" }
+farai-utils-model-facing-id = { path = "utils/model-facing-id" }
+farai-utils-oss = { path = "utils/oss" }
+farai-utils-output-truncation = { path = "utils/output-truncation" }
+farai-utils-path = { path = "utils/path-utils" }
+farai-utils-path-uri = { path = "utils/path-uri" }
+farai-utils-plugins = { path = "utils/plugins" }
+farai-utils-process = { path = "utils/process" }
+farai-utils-pty = { path = "utils/pty" }
+farai-utils-redacted-string = { path = "utils/redacted-string" }
+farai-utils-rustls-provider = { path = "utils/rustls-provider" }
+farai-utils-sandbox-summary = { path = "utils/sandbox-summary" }
+farai-utils-sleep-inhibitor = { path = "utils/sleep-inhibitor" }
+farai-utils-stream-parser = { path = "utils/stream-parser" }
+farai-utils-string = { path = "utils/string" }
+farai-websocket-auth = { path = "websocket-auth" }
+farai-websocket-client = { path = "websocket-client" }
+farai-windows-sandbox = { path = "windows-sandbox-rs" }
+farai-worktree = { path = "worktree" }
+farai_windows_sandbox = { path = "windows-sandbox-rs", package = "farai-windows-sandbox" }
+file-id = "0.2.3"
+flate2 = "1.1.8"
+futures = { version = "0.3", default-features = false }
+gethostname = "1.1.0"
+gix = { version = "0.90.0", default-features = false, features = ["sha1"] }
+gix-url = "0.40.0"
+glob = "0.3"
+globset = "0.4"
+hmac = "0.12.1"
+http = "1.3.1"
+httpdate = "1.0.3"
+hyper = { version = "1.8.1", features = ["http2", "server"] }
+hyper-util = { version = "0.1.20", features = ["tokio"] }
+icu_decimal = "2.1"
+icu_locale_core = "2.1"
+icu_properties = "2.2"
+icu_provider = { version = "2.1", features = ["sync"] }
+ignore = "0.4.30"
+image = { version = "^0.25.9", default-features = false }
+indexmap = "2.12.0"
+insta = "1.46.3"
+inventory = "0.3.19"
+itertools = "0.14.0"
+jsonwebtoken = "9.3.1"
+keyring = { version = "3.6", default-features = false }
+landlock = "0.4.4"
+lazy_static = "1"
+libc = "0.2.182"
+log = "0.4"
+lru = "0.18.2"
+maplit = "1.0.2"
+memchr = "2.7.6"
+mime_guess = "2.0.5"
+multimap = "0.10.0"
+mxc-sdk = { git = "https://github.com/microsoft/mxc", rev = "c66201839d63cae2239db5e92f1f1d6076cf5181" }
+notify = "8.2.0"
+nucleo = { git = "https://github.com/helix-editor/nucleo.git", rev = "4253de9faabb4e5c6d81d946a5e35a90f87347ee" }
+once_cell = "1.20.2"
+openssl-sys = "*"
+opentelemetry = "0.31.0"
+opentelemetry-appender-tracing = "0.31.0"
+opentelemetry-otlp = "0.31.0"
+opentelemetry-semantic-conventions = "0.31.0"
+opentelemetry_sdk = "0.31.0"
+os_info = "3.12.0"
+owo-colors = "4.3.0"
+pathdiff = "0.2"
+portable-pty = "0.9.0"
+predicates = "3"
+pretty_assertions = "1.4.1"
+pulldown-cmark = { version = "0.10", default-features = false }
+quick-xml = "0.41.0"
+rand = "0.9"
+rand_regex = "0.18.1"
+ratatui = { version = "0.30.2", default-features = false, features = ["crossterm", "layout-cache", "underline-color"] }
+ratatui-macros = "0.7.2"
+rayon-core = "1.13.0"
+rcgen = { version = "0.14.7", default-features = false, features = ["aws_lc_rs", "pem"] }
+regex = "1.12.3"
+regex-automata = { version = "0.4.13", default-features = false, features = ["std", "syntax", "unicode", "nfa-pikevm"] }
+regex-lite = "0.1.8"
+regex-syntax = "0.8.8"
+reqwest = { version = "0.12", features = ["cookies"] }
+rmcp = { git = "https://github.com/modelcontextprotocol/rust-sdk", rev = "f68d901718a0df0d05ac8d205bc883d93f09aa3e", version = "=3.12.1", default-features = false }
+rustix = { version = "1.1.4", features = ["net"] }
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std"] }
+rustls-native-certs = "0.8.3"
+rustls-pki-types = "1.14.0"
+schemars = "0.8.22"
+seccompiler = "0.5.0"
+semver = "1.0"
+serde = { version = "1", features = ["rc"] }
+serde_ignored = "0.1.14"
+serde_json = "1.0.157"
+serde_path_to_error = "0.1.20"
+serde_with = "3.17"
+serde_yaml = "0.9"
+serial_test = "3.2.0"
+sha1 = "0.10.6"
+sha2 = "0.10"
+shlex = "1.3.0"
+signal-hook = "0.3.18"
+similar = "2.7.0"
+sqlx = { version = "=0.9.0", default-features = false, features = ["chrono", "json", "migrate", "runtime-tokio", "tls-rustls", "sqlite-bundled", "time", "uuid"] }
+starlark = { version = "0.14.2", default-features = false }
+string_cache = "0.11"
+strum = "0.27.2"
+strum_macros = "0.28.0"
+supports-color = "3.0.2"
+sys-locale = "0.3.2"
+system-configuration = "0.7"
+tar = { version = "=0.4.45", default-features = false }
+tempfile = "3.23.0"
+textwrap = "0.16.2"
+thiserror = "2.0.17"
+tikv-jemallocator = "=0.7.0"
+time = "0.3.47"
+tokio = "1"
+tokio-rustls = "0.26.4"
+tokio-stream = "0.1.18"
+tokio-test = "0.4"
+tokio-tungstenite = { version = "0.28.0", features = ["proxy", "rustls-tls-native-roots"] }
+tokio-util = "0.7.18"
+toml = "0.9.5"
+toml_edit = "0.24.0"
+tonic = { version = "0.14.3", default-features = false, features = ["channel", "codegen"] }
+tonic-prost = "0.14.3"
+tracing = "0.1.44"
+tracing-appender = "0.2.3"
+tracing-opentelemetry = "0.32.0"
+tracing-subscriber = "0.3.22"
+tree-sitter = "0.25.10"
+tree-sitter-bash = "0.25"
+tree-sitter-powershell = "=0.26.4"
+ts-rs = "11"
+tungstenite = { version = "0.27.0", features = ["deflate", "proxy"] }
+uds_windows = "1.1.0"
+unicode-bidi = "0.3.18"
+unicode-general-category = "1.1"
+unicode-linebreak = "0.1.5"
+unicode-normalization = "0.1.25"
+unicode-segmentation = "1.12.0"
+unicode-width = "0.2"
+url = "2"
+urlencoding = "2.1"
+uuid = "1"
+vt100 = "0.16.2"
+vtparse = "0.6.2"
+walkdir = "2.5.0"
+webbrowser = "1.2.2"
+which = "8"
+wildmatch = "2.6.1"
+winapi-util = "0.1.11"
+windows-sys = "0.61.2"
+winreg = "0.55.0"
+wiremock = "0.6"
+wl-clipboard-rs = "0.9.3"
+zstd = "0.13"
+
+[workspace.lints]
+clippy = { await_holding_invalid_type = "deny", await_holding_lock = "deny", disallowed_methods = "deny", expect_used = "deny", identity_op = "deny", manual_clamp = "deny", manual_filter = "deny", manual_find = "deny", manual_flatten = "deny", manual_map = "deny", manual_memcpy = "deny", manual_non_exhaustive = "deny", manual_ok_or = "deny", manual_range_contains = "deny", manual_retain = "deny", manual_strip = "deny", manual_try_fold = "deny", manual_unwrap_or = "deny", needless_borrow = "deny", needless_borrowed_reference = "deny", needless_collect = "deny", needless_late_init = "deny", needless_option_as_deref = "deny", needless_question_mark = "deny", needless_update = "deny", redundant_clone = "deny", redundant_closure = "deny", redundant_closure_for_method_calls = "deny", redundant_static_lifetimes = "deny", trivially_copy_pass_by_ref = "deny", uninlined_format_args = "deny", unnecessary_filter_map = "deny", unnecessary_lazy_evaluations = "deny", unnecessary_sort_by = "deny", unnecessary_to_owned = "deny", unwrap_used = "deny" }
+
+[workspace.lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(farai_bazel)", "cfg(feature, values(\"in-process\"))", "cfg(feature, values(\"local-harness\"))", "cfg(feature, values(\"remote-control\"))", "cfg(feature, values(\"sandboxing-statsig\"))", "cfg(feature, values(\"statsig\"))"] }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev-small]
+inherits = "dev"
+opt-level = 0
+debug = "none"
+strip = "symbols"
+
+[profile.release]
+lto = "thin"
+debug = "line-tables-only"
+split-debuginfo = "off"
+strip = false
+codegen-units = 4
+
+[profile.profiling]
+inherits = "release"
+debug = "full"
+lto = false
+strip = false
+
+[profile.ci-test]
+inherits = "test"
+opt-level = 0
+
+[patch.crates-io]
+crossterm = { git = "https://github.com/openai-oss-forks/crossterm", rev = "dba8a0c326f197ff20ad2653cbecd736eb8374d0" }
+sqlx-core = { git = "https://github.com/transact-rs/sqlx", rev = "10462fa4414c6c7f1ed1d39bb31678e3b726878c" }
+sqlx-sqlite = { git = "https://github.com/transact-rs/sqlx", rev = "10462fa4414c6c7f1ed1d39bb31678e3b726878c" }
+tokio-tungstenite = { git = "https://github.com/openai-oss-forks/tokio-tungstenite", rev = "7a920470d62138955446b64220c7609e46ad770e" }
+tungstenite = { git = "https://github.com/openai-oss-forks/tungstenite-rs", rev = "e19950ef7828cb311e6d51a6bedcebf0192e055c" }
+
+[patch.'ssh://git@github.com/openai-oss-forks/tungstenite-rs.git']
+tungstenite = { git = "https://github.com/openai-oss-forks/tungstenite-rs", rev = "e19950ef7828cb311e6d51a6bedcebf0192e055c" }

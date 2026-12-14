@@ -1,0 +1,17 @@
+[package]
+name = "farai-utils-rustls-provider"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[lib]
+test = false
+doctest = false
+
+[features]
+
+[dependencies]
+rustls = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,55 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.100.0"
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: farai-rs
+      - name: build
+        run: cargo build --locked -p farai-cli -p farai-tui -p farai-exec
+        working-directory: farai-rs
+      - name: clippy
+        # lib+bins are lint-clean for all crates; --all-targets only where the
+        # test tree does not depend on crates outside the public closure
+        run: |
+          cargo clippy --locked --no-deps --lib --bins --workspace -- -D warnings
+          cargo clippy --locked --no-deps --all-targets -p farai-platform-client -p farai-app-server-remote-client -- -D warnings
+        working-directory: farai-rs
+      - name: tests
+        run: cargo test --locked -p farai-platform-client -p farai-app-server-remote-client
+        working-directory: farai-rs
+  leak-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: no private crate names in manifests
+        run: |
+          # private crate names must never appear in the public tree
+          PRIVATE="farai-app-server farai-backend-client farai-core farai-core-plugins farai-login farai-model-provider farai-models-manager farai-prompts farai-rollout farai-state farai-statsig"
+          fail=0
+          for name in $PRIVATE; do
+            # exact dependency-key match: "name =" at a key position, so that
+            # exported crates like farai-core-config do not false-positive
+            if grep -rqsE "(^|[^A-Za-z0-9_-])$name[[:space:]]*=" farai-rs --include Cargo.toml; then
+              echo "LEAK: $name referenced in a manifest"; fail=1
+            fi
+          done
+          if find farai-rs -type d \( -name prompts -o -name templates -o -path '*assets/samples*' \) | grep -q .; then
+            echo "LEAK: prompts/templates/samples directory present"; fail=1
+          fi
+          exit $fail
+      - name: public closure allowlist
+        run: python3 scripts/check_public_closure.py
+      - name: authorship
+        run: python3 scripts/check_authorship.py

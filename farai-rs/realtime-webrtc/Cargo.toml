@@ -1,0 +1,34 @@
+[package]
+name = "farai-realtime-webrtc"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[lib]
+doctest = false
+
+[features]
+
+[dependencies]
+farai-build-info = { workspace = true }
+anyhow = { workspace = true }
+farai-install-context = { workspace = true }
+farai-utils-pty = { workspace = true }
+futures = { workspace = true, features = ["std"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+ctor = { workspace = true }
+pretty_assertions = { workspace = true }
+
+[target.'cfg(unix)']
+
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = { workspace = true }
+
+[lints]
+workspace = true

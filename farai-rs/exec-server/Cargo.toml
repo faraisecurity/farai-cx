@@ -1,0 +1,105 @@
+[package]
+name = "farai-exec-server"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[package.metadata]
+cargo-shear = { ignored-paths = ["tests/unit/client_provisioning_tests.rs", "src/discoverV2/tests/capability_watchers_tests.rs"] }
+
+[lib]
+doctest = false
+
+[features]
+default = []
+
+[dependencies]
+farai-utils-process = { workspace = true }
+arc-swap = { workspace = true }
+axum = { workspace = true, features = ["http1", "tokio", "ws"] }
+base64 = { workspace = true }
+bytes = { workspace = true }
+clatter = { workspace = true }
+farai-api = { workspace = true }
+farai-build-info = { workspace = true }
+farai-config = { workspace = true }
+farai-core-plugin-common = { workspace = true }
+farai-http-client = { workspace = true }
+farai-exec-server-protocol = { workspace = true }
+farai-file-system = { workspace = true }
+farai-file-watcher = { workspace = true }
+farai-network-proxy = { workspace = true }
+farai-otel = { workspace = true }
+farai-protocol = { workspace = true }
+farai-sandboxing = { workspace = true, default-features = false }
+farai-shell-command = { workspace = true }
+farai-skills = { workspace = true }
+farai-utils-absolute-path = { workspace = true }
+farai-utils-home-dir = { workspace = true }
+farai-utils-path-uri = { workspace = true }
+farai-utils-pty = { workspace = true }
+farai-utils-redacted-string = { workspace = true }
+farai-utils-rustls-provider = { workspace = true }
+farai-websocket-auth = { workspace = true }
+farai-websocket-client = { workspace = true }
+dirs = { workspace = true }
+futures = { workspace = true }
+http = { workspace = true }
+hyper = { workspace = true }
+hyper-util = { workspace = true }
+lru = { workspace = true }
+notify = { workspace = true }
+opentelemetry = { workspace = true }
+prost = "0.14.3"
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+toml = { workspace = true }
+tokio = { workspace = true, features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
+tokio-util = { workspace = true, features = ["io", "rt"] }
+tokio-tungstenite = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
+
+[dev-dependencies]
+h2 = "0.4.19"
+anyhow = { workspace = true }
+ctor = { workspace = true }
+http = { workspace = true }
+opentelemetry_sdk = { workspace = true }
+pretty_assertions = { workspace = true }
+rcgen = { workspace = true }
+rustls = { workspace = true }
+serial_test = { workspace = true }
+tempfile = { workspace = true }
+test-case = "3.3.1"
+tokio = { workspace = true, features = ["test-util"] }
+tracing-opentelemetry = { workspace = true }
+tracing-subscriber = { workspace = true }
+wiremock = { workspace = true }
+
+[target.'cfg(target_os = "linux")']
+
+
+[target.'cfg(target_os = "linux")'.dependencies]
+farai-linux-sandbox = { workspace = true, default-features = false }
+
+[target.'cfg(unix)']
+
+
+[target.'cfg(unix)'.dependencies]
+farai-uds = { workspace = true }
+libc = { workspace = true }
+rustix = { workspace = true, features = ["fs", "process"] }
+tempfile = { workspace = true }
+
+[target.'cfg(windows)']
+
+
+[target.'cfg(windows)'.dependencies]
+farai-mxc-sandbox = { workspace = true }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Pipes", "Win32_System_Threading"] }
+
+[lints]
+workspace = true

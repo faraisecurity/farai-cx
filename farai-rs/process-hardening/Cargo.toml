@@ -1,0 +1,21 @@
+[package]
+name = "farai-process-hardening"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[lib]
+name = "farai_process_hardening"
+path = "src/lib.rs"
+doctest = false
+
+[features]
+
+[dependencies]
+libc = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+
+[lints]
+workspace = true

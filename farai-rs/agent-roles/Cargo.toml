@@ -1,0 +1,25 @@
+[package]
+edition = { workspace = true }
+license = { workspace = true }
+name = "farai-agent-roles"
+version = { workspace = true }
+
+[lib]
+doctest = false
+name = "farai_agent_roles"
+path = "src/lib.rs"
+test = false
+
+[features]
+
+[dependencies]
+farai-config = { workspace = true }
+farai-file-system = { workspace = true }
+farai-utils-absolute-path = { workspace = true }
+farai-utils-path-uri = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+toml = { workspace = true, features = ["preserve_order"] }
+tracing = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,27 @@
+[package]
+edition = { workspace = true }
+license = { workspace = true }
+name = "farai-extension-items"
+version = { workspace = true }
+
+[lib]
+name = "farai_extension_items"
+path = "src/lib.rs"
+doctest = false
+
+[features]
+
+[dependencies]
+farai-utils-absolute-path = { workspace = true }
+farai-utils-path-uri = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+serde_with = { workspace = true }
+ts-rs = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+
+[lints]
+workspace = true

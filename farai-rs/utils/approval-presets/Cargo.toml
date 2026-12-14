@@ -1,0 +1,17 @@
+[package]
+name = "farai-utils-approval-presets"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[lib]
+test = false
+doctest = false
+
+[features]
+
+[dependencies]
+farai-protocol = { workspace = true }
+
+[lints]
+workspace = true

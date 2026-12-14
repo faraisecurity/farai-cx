@@ -1,0 +1,62 @@
+[package]
+name = "farai-core-config"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[lib]
+name = "farai_core_config"
+path = "src/lib.rs"
+doctest = false
+
+[features]
+
+[dependencies]
+anyhow = { workspace = true }
+farai-agent-roles = { workspace = true }
+farai-config = { workspace = true }
+farai-execpolicy = { workspace = true }
+farai-features = { workspace = true }
+farai-file-system = { workspace = true }
+farai-git-utils = { workspace = true }
+farai-guardian-budget-types = { workspace = true }
+farai-http-client = { workspace = true }
+farai-model-provider-info = { workspace = true }
+farai-mxc-sandbox = { workspace = true }
+farai-network-proxy = { workspace = true }
+farai-otel = { workspace = true }
+farai-protocol = { workspace = true }
+farai-utils-absolute-path = { workspace = true }
+farai-utils-output-truncation = { workspace = true }
+farai-utils-path = { workspace = true }
+farai-utils-path-uri = { workspace = true }
+farai-utils-string = { workspace = true }
+farai-windows-sandbox = { workspace = true }
+dunce = { workspace = true }
+farai-utils-home-dir = { workspace = true }
+thiserror = { workspace = true }
+futures = { workspace = true }
+http = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["fs", "sync", "time"] }
+toml = { workspace = true }
+toml_edit = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+assert_matches = { workspace = true }
+farai-exec-server = { workspace = true }
+indexmap = { workspace = true, features = ["serde"] }
+insta = { workspace = true }
+pretty_assertions = { workspace = true }
+rmcp = { workspace = true, default-features = false, features = ["base64", "macros", "schemars", "server"] }
+serde_json = { workspace = true }
+similar = { workspace = true }
+tempfile = { workspace = true }
+test-case = "3.3.1"
+tokio = { workspace = true, features = ["full"] }
+
+[lints]
+workspace = true

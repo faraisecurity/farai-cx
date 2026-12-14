@@ -1,0 +1,76 @@
+[package]
+name = "farai-app-server-transport"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[lib]
+name = "farai_app_server_transport"
+path = "src/lib.rs"
+doctest = false
+
+[features]
+default = []
+
+[dependencies]
+farai-app-server-remote-client = { workspace = true }
+farai-http-client = { workspace = true }
+farai-websocket-client = { workspace = true }
+axum = { workspace = true, default-features = false, features = ["http1", "json", "tokio", "ws"] }
+base64 = { workspace = true }
+farai-api = { workspace = true, optional = true }
+farai-app-server-protocol = { workspace = true }
+farai-features = { workspace = true, optional = true }
+farai-protocol = { workspace = true }
+farai-uds = { workspace = true }
+farai-utils-absolute-path = { workspace = true }
+farai-utils-home-dir = { workspace = true }
+farai-utils-path = { workspace = true }
+farai-utils-rustls-provider = { workspace = true }
+farai-websocket-auth = { workspace = true }
+futures = { workspace = true }
+gethostname = { workspace = true, optional = true }
+httpdate = { workspace = true }
+owo-colors = { workspace = true, features = ["supports-colors"] }
+rand = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["arbitrary_precision"] }
+sha2 = { workspace = true }
+time = { workspace = true }
+tokio = { workspace = true, features = ["io-std", "macros", "process", "rt-multi-thread"] }
+tokio-tungstenite = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true, features = ["log"] }
+url = { workspace = true }
+uuid = { workspace = true, features = ["serde", "v7"] }
+
+[dev-dependencies]
+anyhow = { workspace = true }
+wiremock = { workspace = true }
+chrono = { workspace = true }
+farai-config = { workspace = true }
+pretty_assertions = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["test-util"] }
+
+[target.'cfg(unix)']
+
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+signal-hook = { workspace = true }
+
+[target.x86_64-unknown-linux-musl]
+
+
+[target.x86_64-unknown-linux-musl.dependencies]
+openssl-sys = { workspace = true, features = ["vendored"] }
+
+[target.aarch64-unknown-linux-musl]
+
+
+[target.aarch64-unknown-linux-musl.dependencies]
+openssl-sys = { workspace = true, features = ["vendored"] }
+
+[lints]
+workspace = true

@@ -1,0 +1,37 @@
+[package]
+name = "farai-apply-patch"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[lib]
+name = "farai_apply_patch"
+path = "src/lib.rs"
+doctest = false
+
+[features]
+
+[dependencies]
+anyhow = { workspace = true }
+farai-exec-server = { workspace = true, default-features = false }
+farai-shell-command = { workspace = true }
+farai-utils-absolute-path = { workspace = true }
+farai-utils-path-uri = { workspace = true }
+similar = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
+tree-sitter = { workspace = true }
+tree-sitter-bash = { workspace = true }
+
+[dev-dependencies]
+assert_cmd = { workspace = true }
+assert_matches = { workspace = true }
+pretty_assertions = { workspace = true }
+tempfile = { workspace = true }
+
+[[bin]]
+name = "apply_patch"
+path = "src/main.rs"
+
+[lints]
+workspace = true

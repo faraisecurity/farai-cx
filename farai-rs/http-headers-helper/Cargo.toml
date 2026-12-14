@@ -1,0 +1,22 @@
+[package]
+name = "farai-http-headers-helper"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[lib]
+doctest = false
+
+[features]
+
+[dependencies]
+anyhow = { workspace = true }
+farai-utils-process = { workspace = true }
+farai-utils-pty = { workspace = true }
+http = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["io-util", "process", "time"] }
+
+[lints]
+workspace = true

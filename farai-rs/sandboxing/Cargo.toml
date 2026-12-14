@@ -1,0 +1,57 @@
+[package]
+name = "farai-sandboxing"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[lib]
+name = "farai_sandboxing"
+path = "src/lib.rs"
+doctest = false
+
+[features]
+default = []
+
+[dependencies]
+anyhow = { workspace = true }
+farai-mxc-sandbox = { workspace = true }
+farai-network-proxy = { workspace = true }
+farai-protocol = { workspace = true }
+farai-uds = { workspace = true }
+farai-utils-absolute-path = { workspace = true }
+farai-utils-path-uri = { workspace = true }
+farai-utils-pty = { workspace = true }
+farai-windows-sandbox = { workspace = true }
+dunce = { workspace = true }
+libc = { workspace = true }
+lru = { workspace = true }
+serde_json = { workspace = true }
+regex-lite = { workspace = true }
+tokio = { workspace = true, features = ["rt", "sync"] }
+tracing = { workspace = true, features = ["log"] }
+which = { workspace = true }
+
+[dev-dependencies]
+anyhow = { workspace = true }
+pretty_assertions = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt", "time"] }
+
+[target.'cfg(target_os = "linux")']
+dependencies = {  }
+
+[target.'cfg(unix)']
+
+
+[target.'cfg(unix)'.dependencies]
+farai-shell-command = { workspace = true }
+
+[target.'cfg(windows)']
+
+
+[target.'cfg(windows)'.dependencies]
+farai-otel = { workspace = true }
+farai-utils-home-dir = { workspace = true }
+
+[lints]
+workspace = true

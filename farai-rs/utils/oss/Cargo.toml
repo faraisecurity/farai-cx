@@ -1,0 +1,23 @@
+[package]
+name = "farai-utils-oss"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[lib]
+doctest = false
+
+[features]
+
+[dependencies]
+farai-http-client = { workspace = true }
+farai-lmstudio = { workspace = true }
+farai-model-provider-info = { workspace = true }
+farai-ollama = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt"] }
+
+[lints]
+workspace = true

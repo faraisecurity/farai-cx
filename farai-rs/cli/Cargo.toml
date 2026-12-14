@@ -1,0 +1,114 @@
+[package]
+name = "farai-cli"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+build = "build.rs"
+default-run = "farai"
+
+[package.metadata]
+cargo-shear = { ignored-paths = ["e2e_benches/*.rs"] }
+
+[lib]
+name = "farai_cli"
+path = "src/lib.rs"
+doctest = false
+
+[features]
+default = []
+
+[dependencies]
+base64 = { workspace = true, optional = true }
+farai-utils-process = { workspace = true, optional = true }
+anyhow = { workspace = true }
+chrono = { workspace = true }
+clap = { workspace = true, features = ["derive", "env"] }
+clap_complete = { workspace = true }
+farai-app-server-daemon = { workspace = true }
+farai-app-server-protocol = { workspace = true, optional = true }
+farai-arg0 = { workspace = true }
+farai-build-info = { workspace = true }
+farai-api = { workspace = true, optional = true }
+farai-utils-cli = { workspace = true }
+farai-config = { workspace = true }
+farai-core-config = { workspace = true }
+farai-history = { workspace = true, optional = true }
+farai-http-client = { workspace = true }
+farai-exec = { workspace = true, default-features = false }
+farai-keyring-store = { workspace = true }
+farai-utils-home-dir = { workspace = true }
+farai-platform-client = { workspace = true }
+farai-exec-server = { workspace = true, default-features = false }
+farai-execpolicy = { workspace = true }
+farai-features = { workspace = true }
+farai-git-utils = { workspace = true, optional = true }
+farai-install-context = { workspace = true, optional = true }
+farai-plugin = { workspace = true, optional = true }
+farai-protocol = { workspace = true }
+farai-sandboxing = { workspace = true, optional = true }
+farai-terminal-detection = { workspace = true, optional = true }
+farai-tui = { workspace = true, default-features = false }
+farai-uds = { workspace = true, optional = true }
+farai-utils-absolute-path = { workspace = true }
+farai-utils-path = { workspace = true }
+farai-utils-path-uri = { workspace = true, optional = true }
+farai-utils-redacted-string = { workspace = true, optional = true }
+farai-websocket-auth = { workspace = true, optional = true }
+crossterm = { workspace = true, features = ["event-stream"], optional = true }
+futures = { workspace = true, optional = true }
+http = { workspace = true, optional = true }
+libc = { workspace = true, optional = true }
+os_info = { workspace = true, optional = true }
+owo-colors = { workspace = true }
+regex-lite = { workspace = true, optional = true }
+serde = { workspace = true, features = ["derive"], optional = true }
+serde_json = { workspace = true, optional = true }
+sqlx = { workspace = true, optional = true }
+supports-color = { workspace = true, optional = true }
+sys-locale = { workspace = true, optional = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+toml = { workspace = true, optional = true }
+tracing = { workspace = true, optional = true }
+tracing-appender = { workspace = true, optional = true }
+tracing-subscriber = { workspace = true, optional = true }
+unicode-segmentation = { workspace = true, optional = true }
+url = { workspace = true, optional = true }
+which = { workspace = true }
+
+[dev-dependencies]
+assert_cmd = { workspace = true }
+assert_matches = { workspace = true }
+farai-app-server-client = { workspace = true }
+farai-utils-pty = { workspace = true }
+flate2 = { workspace = true }
+insta = { workspace = true }
+jsonwebtoken = { workspace = true }
+predicates = { workspace = true }
+pretty_assertions = { workspace = true }
+sha2 = { workspace = true }
+tar = { workspace = true }
+tokio-tungstenite = { workspace = true }
+vt100 = { workspace = true }
+wiremock = { workspace = true }
+zstd = { workspace = true }
+
+[target.'cfg(all(target_os = "linux", target_env = "musl", any(target_arch = "x86_64", target_arch = "aarch64")))']
+
+
+[target.'cfg(all(target_os = "linux", target_env = "musl", any(target_arch = "x86_64", target_arch = "aarch64")))'.dependencies]
+tikv-jemallocator = { workspace = true }
+
+[target.'cfg(target_os = "windows")']
+
+
+[target.'cfg(target_os = "windows")'.dependencies]
+farai_windows_sandbox = { workspace = true }
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_Packaging_Appx", "Win32_System_Console", "Win32_System_Threading"] }
+
+[[bin]]
+name = "farai"
+path = "src/main.rs"
+
+[lints]
+workspace = true

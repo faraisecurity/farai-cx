@@ -1,0 +1,20 @@
+[package]
+edition = { workspace = true }
+license = { workspace = true }
+name = "farai-network-policy-types"
+version = { workspace = true }
+
+[lib]
+doctest = false
+name = "farai_network_policy_types"
+path = "src/lib.rs"
+test = false
+
+[features]
+
+[dependencies]
+schemars = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+
+[lints]
+workspace = true

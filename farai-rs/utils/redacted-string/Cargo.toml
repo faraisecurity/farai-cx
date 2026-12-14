@@ -1,0 +1,18 @@
+[package]
+name = "farai-utils-redacted-string"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[lib]
+test = false
+doctest = false
+
+[features]
+
+[dependencies]
+schemars = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+
+[lints]
+workspace = true

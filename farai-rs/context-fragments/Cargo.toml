@@ -1,0 +1,23 @@
+[package]
+edition = { workspace = true }
+license = { workspace = true }
+name = "farai-context-fragments"
+version = { workspace = true }
+
+[lib]
+name = "farai_context_fragments"
+path = "src/lib.rs"
+doctest = false
+
+[features]
+
+[dependencies]
+farai-protocol = { workspace = true }
+farai-utils-string = { workspace = true }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+
+[lints]
+workspace = true

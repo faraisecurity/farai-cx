@@ -1,0 +1,29 @@
+[package]
+name = "farai-file-system"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[lib]
+test = false
+doctest = false
+
+[features]
+
+[dependencies]
+bytes = { workspace = true }
+farai-protocol = { workspace = true }
+farai-utils-absolute-path = { workspace = true }
+farai-utils-path-uri = { workspace = true }
+futures = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+tokio = { workspace = true, features = ["rt", "sync"] }
+
+[target.'cfg(target_os = "linux")']
+
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { workspace = true, features = ["fs"] }
+
+[lints]
+workspace = true

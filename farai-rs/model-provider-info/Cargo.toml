@@ -1,0 +1,31 @@
+[package]
+edition = { workspace = true }
+license = { workspace = true }
+name = "farai-model-provider-info"
+version = { workspace = true }
+
+[lib]
+doctest = false
+name = "farai_model_provider_info"
+path = "src/lib.rs"
+
+[features]
+
+[dependencies]
+farai-client = { workspace = true }
+farai-http-client = { workspace = true }
+farai-protocol = { workspace = true }
+farai-utils-redacted-string = { workspace = true }
+http = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+
+[dev-dependencies]
+farai-utils-absolute-path = { workspace = true }
+maplit = { workspace = true }
+pretty_assertions = { workspace = true }
+tempfile = { workspace = true }
+toml = { workspace = true }
+
+[lints]
+workspace = true

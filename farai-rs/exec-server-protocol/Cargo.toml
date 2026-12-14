@@ -1,0 +1,36 @@
+[package]
+name = "farai-exec-server-protocol"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[lib]
+name = "farai_exec_server_protocol"
+path = "src/lib.rs"
+doctest = false
+
+[features]
+
+[dependencies]
+base64 = { workspace = true }
+farai-file-system = { workspace = true }
+farai-install-context = { workspace = true }
+farai-network-proxy = { workspace = true }
+farai-protocol = { workspace = true }
+farai-shell-command = { workspace = true }
+farai-skills = { workspace = true }
+farai-utils-path-uri = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, features = ["arbitrary_precision", "raw_value"] }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+
+[target.'cfg(windows)']
+
+
+[target.'cfg(windows)'.dependencies]
+farai-mxc-sandbox = { workspace = true }
+
+[lints]
+workspace = true

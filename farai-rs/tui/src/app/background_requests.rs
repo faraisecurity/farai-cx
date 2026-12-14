@@ -1,0 +1,1347 @@
+//! Background app-server requests launched by the TUI app.
+//!
+//! This module owns fire-and-forget fetch/write helpers for MCP inventory, skills, plugins, rate
+//! limits, add-credit nudges, and feedback uploads. Results are routed back through `AppEvent` so
+//! the main event loop remains single-threaded.
+
+use super::plugin_mentions::fetch_plugin_mentions;
+use super::*;
+use crate::app_event::ConnectorsSnapshot;
+use crate::app_event::RateLimitReadError;
+use crate::app_info::app_info_from_api;
+use crate::chatwidget::ThreadUsageOutcome;
+use crate::config_update::format_config_error;
+use farai_app_server_protocol::AppsListParams;
+use farai_app_server_protocol::AppsListResponse;
+use farai_app_server_protocol::ConsumeAccountRateLimitResetCreditParams;
+use farai_app_server_protocol::ConsumeAccountRateLimitResetCreditResponse;
+use farai_app_server_protocol::GetAccountRateLimitsParams;
+use farai_app_server_protocol::GetAccountTokenUsageParams;
+use farai_app_server_protocol::GetAccountTokenUsageResponse;
+use farai_app_server_protocol::MarketplaceAddParams;
+use farai_app_server_protocol::MarketplaceAddResponse;
+use farai_app_server_protocol::MarketplaceRemoveParams;
+use farai_app_server_protocol::MarketplaceRemoveResponse;
+use farai_app_server_protocol::MarketplaceUpgradeParams;
+use farai_app_server_protocol::MarketplaceUpgradeResponse;
+use farai_app_server_protocol::McpServerOauthLoginParams;
+use farai_app_server_protocol::RequestId;
+
+use crate::hooks_rpc::HooksListTarget;
+use crate::hooks_rpc::fetch_hooks_list;
+use crate::hooks_rpc::write_hook_trust;
+use crate::hooks_rpc::write_hook_trusts;
+use farai_utils_absolute_path::AbsolutePathBuf;
+
+pub(super) const THREAD_USAGE_FETCH_TIMEOUT: std::time::Duration =
+    std::time::Duration::from_secs(/*secs*/ 65);
+const RATE_LIMIT_RESET_REQUEST_TIMEOUT: std::time::Duration =
+    std::time::Duration::from_secs(/*secs*/ 15);
+const WORKSPACE_HEADLINE_FETCH_TIMEOUT: std::time::Duration =
+    std::time::Duration::from_millis(/*millis*/ 2000);
+
+impl App {
+    pub(super) fn start_mcp_login(
+        &self,
+        app_server: &AppServerSession,
+        request_id: String,
+        name: String,
+        environment_id: Option<String>,
+        thread_id: ThreadId,
+    ) {
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.app_event_tx.clone();
+        tokio::spawn(async move {
+            let result = request_handle
+                .request_typed(ClientRequest::McpServerOauthLogin {
+                    request_id: RequestId::String(request_id.clone()),
+                    params: McpServerOauthLoginParams {
+                        environment_id,
+                        name,
+                        thread_id: Some(thread_id.to_string()),
+                        client_registration: None,
+                        scopes: None,
+                        timeout_secs: None,
+                    },
+                })
+                .await
+                .map_err(|error| error.to_string());
+            app_event_tx.send(AppEvent::McpLoginStarted { request_id, result });
+        });
+    }
+
+    pub(super) fn fetch_mcp_inventory(
+        &mut self,
+        app_server: &AppServerSession,
+        detail: McpServerStatusDetail,
+        thread_id: Option<ThreadId>,
+    ) {
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.chat_widget.event_sender().clone();
+        let request_thread_id = self.mcp_inventory_request_thread_id(thread_id);
+        tokio::spawn(async move {
+            let result = fetch_all_mcp_server_statuses(request_handle, detail, request_thread_id)
+                .await
+                .map_err(|err| err.to_string());
+            app_event_tx.send(AppEvent::McpInventoryLoaded {
+                result,
+                detail,
+                thread_id,
+            });
+        });
+    }
+
+    fn mcp_inventory_request_thread_id(&self, thread_id: Option<ThreadId>) -> Option<ThreadId> {
+        thread_id.filter(|thread_id| {
+            self.active_thread_id() == Some(*thread_id)
+                && self
+                    .agents()
+                    .get(thread_id)
+                    .is_none_or(|entry| !entry.is_closed)
+        })
+    }
+
+    /// A displayed transcript can outlive the server thread that supplied its provider.
+    fn live_rate_limit_thread_id(&self) -> Option<ThreadId> {
+        self.active_thread_id().filter(|&id| {
+            self.chat_widget.thread_id() == Some(id)
+                && !self.should_attach_live_thread_for_selection(id)
+        })
+    }
+
+    pub(super) fn rate_limit_source(&self) -> Option<RateLimitSource> {
+        self.chat_widget
+            .rate_limit_source()
+            .filter(|source| match source {
+                RateLimitSource::Account => true,
+                RateLimitSource::Provider { thread_id, .. } => {
+                    self.live_rate_limit_thread_id() == Some(*thread_id)
+                }
+            })
+    }
+
+    pub(super) fn rate_limit_poll_deadline(&self) -> Option<std::time::Instant> {
+        let source = self.rate_limit_source()?;
+        self.rate_limit_refresh_state
+            .poll_deadline(self.chat_widget.rate_limit_refresh_interval(&source))
+    }
+
+    /// Spawns a background task to fetch rate limits and deliver the
+    /// result as a `RateLimitsLoaded` event.
+    ///
+    /// Recovery requests are coalesced and bounded by the reset-request timeout. The origin
+    /// also identifies command-specific completion work, such as finalizing a `/status` card,
+    /// without confusing sparse inference notifications with authoritative usage responses.
+    pub(crate) fn refresh_rate_limits(
+        &mut self,
+        app_server: &AppServerSession,
+        origin: RateLimitRefreshOrigin,
+    ) {
+        let active_source = self.rate_limit_source();
+        let account_selected = active_source == Some(RateLimitSource::Account);
+        let source = match origin {
+            // Reset credits and recovery always belong to the signed-in account.
+            RateLimitRefreshOrigin::StartupPrefetch { .. }
+            | RateLimitRefreshOrigin::UsageMenu { .. }
+            | RateLimitRefreshOrigin::ResetPicker { .. }
+            | RateLimitRefreshOrigin::ResetConsume { .. }
+            | RateLimitRefreshOrigin::Recovery => Some(RateLimitSource::Account),
+            RateLimitRefreshOrigin::Periodic | RateLimitRefreshOrigin::StatusCommand { .. } => {
+                active_source
+            }
+        };
+        let Some(source) = source else {
+            if let RateLimitRefreshOrigin::StatusCommand { request_id } = origin {
+                self.chat_widget
+                    .finish_status_rate_limit_refresh(request_id, Vec::new());
+            }
+            return;
+        };
+        if matches!(
+            origin,
+            RateLimitRefreshOrigin::Recovery | RateLimitRefreshOrigin::ResetConsume { .. }
+        ) {
+            self.chat_widget.invalidate_ordinary_usage_recovery();
+            self.chat_widget.hold_rate_limit_recovery();
+        }
+        let Some((request_id, hard_stop_generation)) = self
+            .rate_limit_refresh_state
+            .start(origin, &mut self.rate_limit_hard_stop_generation)
+        else {
+            return;
+        };
+        let thread_id = match &source {
+            RateLimitSource::Provider { thread_id, .. } => Some(*thread_id),
+            RateLimitSource::Account => {
+                self.chat_widget.start_usage_notice_read(request_id);
+                // A live first-party override can select ChatGPT even when the default is a gateway.
+                self.live_rate_limit_thread_id()
+                    .filter(|_| account_selected)
+            }
+        };
+        let params = GetAccountRateLimitsParams {
+            thread_id: thread_id.map(|id| id.to_string()),
+            supports_luna_reserve: true,
+            exclude_reset_credit_details: origin == RateLimitRefreshOrigin::Periodic,
+        };
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.app_event_tx.clone();
+        tokio::spawn(async move {
+            let request = fetch_account_rate_limits(request_handle, params, &source);
+            let result = match origin {
+                RateLimitRefreshOrigin::Recovery
+                | RateLimitRefreshOrigin::Periodic
+                | RateLimitRefreshOrigin::ResetConsume { .. }
+                | RateLimitRefreshOrigin::ResetPicker { .. } => {
+                    tokio::time::timeout(RATE_LIMIT_RESET_REQUEST_TIMEOUT, request)
+                        .await
+                        .unwrap_or_else(|_| {
+                            Err(RateLimitReadError::Failed(
+                                "account/rateLimits/read timed out in TUI".into(),
+                            ))
+                        })
+                }
+                RateLimitRefreshOrigin::StartupPrefetch { .. }
+                | RateLimitRefreshOrigin::StatusCommand { .. }
+                | RateLimitRefreshOrigin::UsageMenu { .. } => request.await,
+            };
+            app_event_tx.send(AppEvent::RateLimitsLoaded {
+                request_id,
+                origin,
+                hard_stop_generation,
+                source,
+                result,
+            });
+        });
+    }
+
+    pub(super) fn refresh_thread_usage(
+        &mut self,
+        app_server: &AppServerSession,
+        thread_id: ThreadId,
+        request_id: Uuid,
+    ) {
+        if !self
+            .chat_widget
+            .is_pending_thread_usage(thread_id, request_id)
+        {
+            return;
+        }
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.chat_widget.event_sender().clone();
+        tokio::spawn(async move {
+            let result = tokio::time::timeout(
+                THREAD_USAGE_FETCH_TIMEOUT,
+                fetch_thread_usage(request_handle, thread_id),
+            )
+            .await
+            .map_err(|_| "thread usage request timed out in TUI".to_string())
+            .and_then(|result| result.map_err(|err| err.to_string()));
+            app_event_tx.send(AppEvent::ThreadUsageLoaded {
+                thread_id,
+                request_id,
+                result,
+            });
+        });
+    }
+
+    pub(super) fn consume_rate_limit_reset_credit(
+        &mut self,
+        app_server: &AppServerSession,
+        request_id: u64,
+        idempotency_key: String,
+        credit_id: Option<String>,
+    ) {
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.app_event_tx.clone();
+        tokio::spawn(async move {
+            let result = tokio::time::timeout(
+                RATE_LIMIT_RESET_REQUEST_TIMEOUT,
+                consume_rate_limit_reset_credit_request(
+                    request_handle,
+                    idempotency_key.clone(),
+                    credit_id.clone(),
+                ),
+            )
+            .await
+            .map_err(|_| "account/rateLimitResetCredit/consume timed out in TUI".to_string())
+            .and_then(|result| result.map_err(|err| err.to_string()));
+            app_event_tx.send(AppEvent::RateLimitResetCreditConsumed {
+                request_id,
+                idempotency_key,
+                credit_id,
+                result,
+            });
+        });
+    }
+
+    pub(super) fn refresh_status_line_workspace_headline(
+        &mut self,
+        app_server: &AppServerSession,
+        request_id: Uuid,
+    ) {
+        if !self.chat_widget.is_pending_workspace_headline(request_id) {
+            return;
+        }
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.chat_widget.event_sender().clone();
+        tokio::spawn(async move {
+            let result = tokio::time::timeout(
+                WORKSPACE_HEADLINE_FETCH_TIMEOUT,
+                fetch_workspace_messages(request_handle),
+            )
+            .await
+            .map_err(|_| "account/workspaceMessages/read timed out in TUI".to_string())
+            .and_then(|result| {
+                result
+                    .map(crate::workspace_messages::workspace_headline_from_response)
+                    .map_err(|err| err.to_string())
+            });
+            app_event_tx.send(AppEvent::StatusLineWorkspaceHeadlineUpdated { request_id, result });
+        });
+    }
+
+    pub(super) fn send_add_credits_nudge_email(
+        &mut self,
+        app_server: &AppServerSession,
+        request_id: Uuid,
+        credit_type: AddCreditsNudgeCreditType,
+    ) {
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.app_event_tx.clone();
+        tokio::spawn(async move {
+            let result = send_add_credits_nudge_email(request_handle, credit_type)
+                .await
+                .map_err(|err| err.to_string());
+            app_event_tx.send(AppEvent::AddCreditsNudgeEmailFinished { request_id, result });
+        });
+    }
+
+    /// Starts the initial skills refresh without delaying the first interactive frame.
+    ///
+    /// Startup only needs skill metadata to populate skill mentions and the skills UI; the prompt can be
+    /// rendered before that metadata arrives. The result is routed through the normal app event queue so
+    /// the same response handler updates the chat widget and emits invalid `SKILL.md` warnings once the
+    /// app-server RPC finishes. User-initiated skills refreshes still use the blocking app command path so
+    /// callers that explicitly asked for fresh skill state do not race ahead of their own refresh.
+    pub(super) fn refresh_startup_skills(&mut self, app_server: &AppServerSession) {
+        if app_server.thread_params_mode() == crate::ThreadParamsMode::Cloud {
+            self.skill_load_warnings.startup_complete = true;
+            if self.pending_startup_thread_start {
+                self.refresh_cloud_account_skills(app_server);
+            }
+            return;
+        }
+        // A remote session refreshes its skills when thread/start supplies its cwd.
+        if app_server.thread_params_mode() == crate::ThreadParamsMode::Remote
+            && self.chat_widget.thread_id().is_none()
+        {
+            self.skill_load_warnings.startup_complete = true;
+            return;
+        }
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.chat_widget.event_sender().clone();
+        let cwd = self.chat_widget.session_cwd().clone();
+        tokio::spawn(async move {
+            let request_id = RequestId::String(format!("startup-skills-list-{}", Uuid::new_v4()));
+            let result = fetch_skills_list(
+                request_handle,
+                request_id,
+                SkillsListParams {
+                    cwds: vec![cwd.to_path_buf()],
+                    force_reload: true,
+                },
+            )
+            .await
+            .map_err(|err| format!("{err:#}"));
+            app_event_tx.send(AppEvent::SkillsListLoaded { cwd, result });
+        });
+    }
+
+    pub(super) fn refresh_cloud_account_skills(&mut self, app_server: &AppServerSession) {
+        if self.chat_widget.pending_cloud_skills_refresh.is_some() {
+            return;
+        }
+        let request_id = Uuid::new_v4();
+        self.chat_widget.pending_cloud_skills_refresh = Some(request_id);
+        let backend = app_server.backend_id();
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.chat_widget.event_sender().clone();
+        tokio::spawn(async move {
+            let result = request_handle
+                .cloud_account_skills()
+                .await
+                .map_err(|error| error.to_string());
+            app_event_tx.send(AppEvent::CloudAccountSkillsLoaded {
+                backend,
+                request_id,
+                result,
+            });
+        });
+    }
+
+    pub(super) fn fetch_connectors_list(
+        &mut self,
+        app_server: &AppServerSession,
+        force_refetch: bool,
+    ) {
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.chat_widget.event_sender().clone();
+        let thread_id = self.current_displayed_thread_id();
+        let cwd = self.chat_widget.config_ref().cwd.to_path_buf();
+        let generation = self.chat_widget.connector_scope_generation();
+        tokio::spawn(async move {
+            let result = fetch_connectors_list(
+                request_handle,
+                force_refetch,
+                thread_id.map(|thread_id| thread_id.to_string()),
+            )
+            .await
+            .map_err(|err| err.to_string());
+            app_event_tx.send(AppEvent::ConnectorsLoaded {
+                thread_id,
+                cwd,
+                generation,
+                result,
+                is_final: true,
+            });
+        });
+    }
+
+    pub(super) fn fetch_plugins_list(&mut self, app_server: &AppServerSession, cwd: PathBuf) {
+        let generation = self.chat_widget.plugin_account_generation;
+        self.chat_widget.on_plugins_list_fetch_started(cwd.clone());
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.chat_widget.event_sender().clone();
+        let plugin_sharing_enabled = self.config.features.enabled(Feature::PluginSharing);
+        let remote_plugin_enabled = self.config.features.enabled(Feature::RemotePlugin);
+        tokio::spawn(async move {
+            let result = fetch_plugins_list(request_handle.clone(), cwd.clone())
+                .await
+                .map_err(|err| err.to_string());
+            let should_fetch_additional_remote_sections = result.is_ok();
+            app_event_tx.send(AppEvent::PluginsLoaded {
+                generation,
+                cwd: cwd.clone(),
+                result,
+            });
+            if should_fetch_additional_remote_sections {
+                let (marketplaces, section_errors) = fetch_additional_plugin_remote_sections(
+                    request_handle,
+                    cwd.clone(),
+                    plugin_sharing_enabled,
+                    remote_plugin_enabled,
+                )
+                .await;
+                app_event_tx.send(AppEvent::PluginRemoteSectionsLoaded {
+                    generation,
+                    cwd,
+                    marketplaces,
+                    section_errors,
+                });
+            }
+        });
+    }
+
+    pub(super) fn fetch_hooks_list(
+        &mut self,
+        app_server: &AppServerSession,
+        target: HooksListTarget,
+    ) {
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.chat_widget.event_sender().clone();
+        tokio::spawn(async move {
+            let result = fetch_hooks_list(request_handle, &target)
+                .await
+                .map_err(|err| err.to_string());
+            app_event_tx.send(AppEvent::HooksLoaded { target, result });
+        });
+    }
+
+    pub(super) fn fetch_plugin_detail(
+        &mut self,
+        app_server: &AppServerSession,
+        cwd: PathBuf,
+        params: PluginReadParams,
+    ) {
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.chat_widget.event_sender().clone();
+        tokio::spawn(async move {
+            let result = fetch_plugin_detail(request_handle, params)
+                .await
+                .map_err(|err| err.to_string());
+            app_event_tx.send(AppEvent::PluginDetailLoaded { cwd, result });
+        });
+    }
+
+    pub(super) fn fetch_marketplace_add(
+        &mut self,
+        app_server: &AppServerSession,
+        cwd: PathBuf,
+        source: String,
+    ) {
+        let owner = app_server.backend_id();
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.app_event_tx.clone();
+        tokio::spawn(async move {
+            let cwd_for_event = cwd.clone();
+            let source_for_event = source.clone();
+            let result = fetch_marketplace_add(request_handle, cwd, source)
+                .await
+                .map_err(|err| format!("Failed to add marketplace: {err}"));
+            app_event_tx.send(AppEvent::MarketplaceAddLoaded {
+                owner,
+                cwd: cwd_for_event,
+                source: source_for_event,
+                result,
+            });
+        });
+    }
+
+    pub(super) fn fetch_marketplace_remove(
+        &mut self,
+        app_server: &AppServerSession,
+        cwd: PathBuf,
+        marketplace_name: String,
+        marketplace_display_name: String,
+    ) {
+        let owner = app_server.backend_id();
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.app_event_tx.clone();
+        tokio::spawn(async move {
+            let cwd_for_event = cwd.clone();
+            let marketplace_name_for_event = marketplace_name.clone();
+            let result = fetch_marketplace_remove(request_handle, marketplace_name)
+                .await
+                .map_err(|err| format!("Failed to remove marketplace: {err}"));
+            app_event_tx.send(AppEvent::MarketplaceRemoveLoaded {
+                owner,
+                cwd: cwd_for_event,
+                marketplace_name: marketplace_name_for_event,
+                marketplace_display_name,
+                result,
+            });
+        });
+    }
+
+    pub(super) fn fetch_marketplace_upgrade(
+        &mut self,
+        app_server: &AppServerSession,
+        cwd: PathBuf,
+        marketplace_name: Option<String>,
+    ) {
+        let owner = app_server.backend_id();
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.app_event_tx.clone();
+        tokio::spawn(async move {
+            let cwd_for_event = cwd.clone();
+            let result = fetch_marketplace_upgrade(request_handle, marketplace_name)
+                .await
+                .map_err(|err| format!("Failed to upgrade marketplace: {err}"));
+            app_event_tx.send(AppEvent::MarketplaceUpgradeLoaded {
+                owner,
+                cwd: cwd_for_event,
+                result,
+            });
+        });
+    }
+
+    pub(super) fn fetch_plugin_install(
+        &mut self,
+        app_server: &AppServerSession,
+        cwd: PathBuf,
+        location: PluginLocation,
+        plugin_name: String,
+        plugin_display_name: String,
+    ) {
+        let owner = app_server.backend_id();
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.app_event_tx.clone();
+        tokio::spawn(async move {
+            let cwd_for_event = cwd.clone();
+            let location_for_event = location.clone();
+            let plugin_name_for_event = plugin_name.clone();
+            let result = fetch_plugin_install(request_handle, location, plugin_name)
+                .await
+                .map_err(|err| format!("Failed to install plugin: {err}"));
+            app_event_tx.send(AppEvent::PluginInstallLoaded {
+                owner,
+                cwd: cwd_for_event,
+                location: location_for_event,
+                plugin_name: plugin_name_for_event,
+                plugin_display_name,
+                result,
+            });
+        });
+    }
+
+    pub(super) fn fetch_plugin_uninstall(
+        &mut self,
+        app_server: &AppServerSession,
+        cwd: PathBuf,
+        plugin_id: String,
+        plugin_display_name: String,
+    ) {
+        let owner = app_server.backend_id();
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.app_event_tx.clone();
+        tokio::spawn(async move {
+            let cwd_for_event = cwd.clone();
+            let plugin_id_for_event = plugin_id.clone();
+            let result = fetch_plugin_uninstall(request_handle, plugin_id)
+                .await
+                .map_err(|err| format!("Failed to uninstall plugin: {err}"));
+            app_event_tx.send(AppEvent::PluginUninstallLoaded {
+                owner,
+                cwd: cwd_for_event,
+                plugin_id: plugin_id_for_event,
+                plugin_display_name,
+                result,
+            });
+        });
+    }
+
+    pub(super) fn set_plugin_enabled(
+        &mut self,
+        app_server: &AppServerSession,
+        cwd: PathBuf,
+        plugin_id: String,
+        enabled: bool,
+    ) {
+        if let Some(queued_enabled) = self.pending_plugin_enabled_writes.get_mut(&plugin_id) {
+            *queued_enabled = Some(enabled);
+            return;
+        }
+
+        self.pending_plugin_enabled_writes
+            .insert(plugin_id.clone(), None);
+        self.spawn_plugin_enabled_write(app_server, cwd, plugin_id, enabled);
+    }
+
+    pub(super) fn spawn_plugin_enabled_write(
+        &mut self,
+        app_server: &AppServerSession,
+        cwd: PathBuf,
+        plugin_id: String,
+        enabled: bool,
+    ) {
+        let owner = app_server.backend_id();
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.app_event_tx.clone();
+        tokio::spawn(async move {
+            let cwd_for_event = cwd.clone();
+            let plugin_id_for_event = plugin_id.clone();
+            let result = write_plugin_enabled(request_handle, plugin_id, enabled)
+                .await
+                .map(|_| ())
+                .map_err(|err| format!("Failed to update plugin config: {err}"));
+            app_event_tx.send(AppEvent::PluginEnabledSet {
+                owner,
+                cwd: cwd_for_event,
+                plugin_id: plugin_id_for_event,
+                enabled,
+                result,
+            });
+        });
+    }
+
+    pub(super) fn set_hook_enabled(
+        &mut self,
+        app_server: &AppServerSession,
+        key: String,
+        enabled: bool,
+    ) {
+        if let Some(queued_enabled) = self.pending_hook_enabled_writes.get_mut(&key) {
+            *queued_enabled = Some(enabled);
+            return;
+        }
+
+        self.pending_hook_enabled_writes.insert(key.clone(), None);
+        self.spawn_hook_enabled_write(app_server, key, enabled);
+    }
+
+    pub(super) fn spawn_hook_enabled_write(
+        &mut self,
+        app_server: &AppServerSession,
+        key: String,
+        enabled: bool,
+    ) {
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.app_event_tx.clone();
+        tokio::spawn(async move {
+            let key_for_event = key.clone();
+            let result = write_hook_enabled(request_handle, key, enabled)
+                .await
+                .map(|_| ())
+                .map_err(|err| {
+                    format!(
+                        "Failed to update hook config: {}",
+                        format_config_error(&err)
+                    )
+                });
+            app_event_tx.send(AppEvent::HookEnabledSet {
+                key: key_for_event,
+                enabled,
+                result,
+            });
+        });
+    }
+
+    pub(super) fn trust_hook(
+        &mut self,
+        app_server: &AppServerSession,
+        key: String,
+        current_hash: String,
+    ) {
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.app_event_tx.clone();
+        tokio::spawn(async move {
+            let result = write_hook_trust(request_handle, key, current_hash)
+                .await
+                .map(|_| ())
+                .map_err(|err| format!("Failed to trust hook: {}", format_config_error(&err)));
+            app_event_tx.send(AppEvent::HookTrusted { result });
+        });
+    }
+
+    pub(super) fn trust_hooks(
+        &mut self,
+        app_server: &AppServerSession,
+        updates: Vec<HookTrustUpdate>,
+    ) {
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.app_event_tx.clone();
+        tokio::spawn(async move {
+            let result = write_hook_trusts(request_handle, updates)
+                .await
+                .map(|_| ())
+                .map_err(|err| format!("Failed to trust hooks: {}", format_config_error(&err)));
+            app_event_tx.send(AppEvent::HookTrusted { result });
+        });
+    }
+
+    pub(super) fn refresh_plugin_mentions(&mut self, app_server: &AppServerSession) {
+        let request_id = Uuid::new_v4();
+        self.chat_widget.pending_plugin_mentions_refresh = Some(request_id);
+        let cwd = self.config.cwd.to_path_buf();
+        let request_handle = app_server.request_handle();
+        let app_event_tx = self.chat_widget.event_sender().clone();
+        let generation = self.chat_widget.plugin_account_generation;
+        let backend = app_server.backend_id();
+        let mode = app_server.thread_params_mode();
+        if !self.config.features.enabled(Feature::Plugins) {
+            app_event_tx.send(AppEvent::PluginMentionsLoaded {
+                generation,
+                backend,
+                request_id,
+                cwd,
+                result: Ok(None),
+            });
+            return;
+        }
+
+        tokio::spawn(async move {
+            let result = fetch_plugin_mentions(request_handle, request_id, cwd.clone(), mode)
+                .await
+                .map(Some);
+            app_event_tx.send(AppEvent::PluginMentionsLoaded {
+                generation,
+                backend,
+                request_id,
+                cwd,
+                result,
+            });
+        });
+    }
+
+}
+
+impl super::thread_views::ThreadView {
+}
+
+impl App {
+
+
+    /// Process the completed MCP inventory fetch: clear the loading spinner, then
+    /// render either the full tool/resource listing or an error into chat history.
+    ///
+    /// When the app-server reports zero servers, a special "empty" cell is shown
+    /// instead of the full table.
+    pub(super) fn handle_mcp_inventory_result(
+        &mut self,
+        result: Result<Vec<McpServerStatus>, String>,
+        detail: McpServerStatusDetail,
+        thread_id: Option<ThreadId>,
+    ) {
+        if thread_id.is_some() && thread_id != self.current_displayed_thread_id() {
+            return;
+        }
+
+        self.chat_widget.clear_mcp_inventory_loading();
+        self.clear_committed_mcp_inventory_loading();
+
+        let statuses = match result {
+            Ok(statuses) => statuses,
+            Err(err) => {
+                self.chat_widget
+                    .add_error_message(format!("Failed to load MCP inventory: {err}"));
+                return;
+            }
+        };
+
+        if statuses.is_empty() {
+            self.chat_widget
+                .add_to_history(history_cell::empty_mcp_output());
+            return;
+        }
+
+        self.chat_widget
+            .add_to_history(history_cell::new_mcp_tools_output_from_statuses(
+                &statuses, detail,
+            ));
+    }
+
+    pub(super) fn clear_committed_mcp_inventory_loading(&mut self) {
+        let Some(index) = self
+            .transcript_cells
+            .iter()
+            .rposition(|cell| cell.as_any().is::<history_cell::McpInventoryLoadingCell>())
+        else {
+            return;
+        };
+
+        self.transcript_cells.remove(index);
+        self.retain_native_history();
+        if let Some(Overlay::Transcript(overlay)) = &mut self.overlay {
+            overlay.replace_cells(self.thread_views.current().transcript_cells.clone());
+        }
+    }
+}
+
+pub(super) async fn fetch_all_mcp_server_statuses(
+    request_handle: AppServerRequestHandle,
+    detail: McpServerStatusDetail,
+    thread_id: Option<ThreadId>,
+) -> Result<Vec<McpServerStatus>> {
+    let mut cursor = None;
+    let mut statuses = Vec::new();
+    let thread_id = thread_id.map(|id| id.to_string());
+
+    loop {
+        let request_id = RequestId::String(format!("mcp-inventory-{}", Uuid::new_v4()));
+        let response: ListMcpServerStatusResponse = request_handle
+            .request_typed(ClientRequest::McpServerStatusList {
+                request_id,
+                params: ListMcpServerStatusParams {
+                    connector_id: None,
+                    environment_id: None,
+                    cursor: cursor.clone(),
+                    limit: Some(100),
+                    detail: Some(detail),
+                    thread_id: thread_id.clone(),
+                    server_name: None,
+                },
+            })
+            .await
+            .wrap_err("mcpServerStatus/list failed in TUI")?;
+        statuses.extend(response.data);
+        if let Some(next_cursor) = response.next_cursor {
+            cursor = Some(next_cursor);
+        } else {
+            break;
+        }
+    }
+
+    Ok(statuses)
+}
+
+async fn fetch_account_rate_limits(
+    request_handle: AppServerRequestHandle,
+    params: GetAccountRateLimitsParams,
+    source: &RateLimitSource,
+) -> Result<GetAccountRateLimitsResponse, RateLimitReadError> {
+    let request_id = RequestId::String(format!("account-rate-limits-{}", Uuid::new_v4()));
+    let read = |params| {
+        request_handle.request_typed::<GetAccountRateLimitsResponse>(
+            ClientRequest::GetAccountRateLimits {
+                request_id: request_id.clone(),
+                params,
+            },
+        )
+    };
+    let response = match read(Some(params)).await {
+        Err(TypedRequestError::Server { source: error, .. })
+            if matches!(source, RateLimitSource::Provider { .. })
+                && error
+                    .data
+                    .as_ref()
+                    .and_then(|data| data.get("reason"))
+                    .and_then(serde_json::Value::as_str)
+                    == Some("usageUnavailable") =>
+        {
+            return Err(RateLimitReadError::UsageUnavailable);
+        }
+        // Legacy servers expect null params. Never drop threadId for a provider or a routing error.
+        Err(TypedRequestError::Server { source: error, .. })
+            if matches!(request_handle, AppServerRequestHandle::Remote(_))
+                && matches!(source, RateLimitSource::Account)
+                && matches!(error.code, -32600 | -32602)
+                && error.message.contains("invalid type: map, expected unit") =>
+        {
+            read(None).await
+        }
+        result => result,
+    }
+    .map_err(|_| RateLimitReadError::Failed("account/rateLimits/read failed in TUI".into()))?;
+    let RateLimitSource::Provider { provider_id, .. } = source else {
+        return Ok(response);
+    };
+    // Older servers can ignore threadId and return the default ChatGPT account.
+    if response.rate_limits.limit_id.as_deref() != Some(provider_id.as_str())
+        || response.account_id.is_some()
+        || response.rate_limits.plan_type.is_some()
+        || response.rate_limits.limit_name.is_none()
+        || response.rate_limits.individual_limit.is_none()
+    {
+        return Err(RateLimitReadError::Failed(
+            "usage unavailable for this provider".into(),
+        ));
+    }
+    Ok(response)
+}
+
+pub(super) async fn fetch_thread_usage(
+    request_handle: AppServerRequestHandle,
+    thread_id: ThreadId,
+) -> Result<ThreadUsageOutcome> {
+    let request_id = RequestId::String(format!("thread-usage-{}", Uuid::new_v4()));
+    let response: GetAccountTokenUsageResponse = request_handle
+        .request_typed(ClientRequest::GetAccountTokenUsage {
+            request_id,
+            params: Some(GetAccountTokenUsageParams {
+                thread_id: Some(thread_id.to_string()),
+            }),
+        })
+        .await
+        .wrap_err("account/usage/read failed for thread usage in TUI")?;
+    Ok(response
+        .thread_usage
+        .map(ThreadUsageOutcome::Available)
+        .unwrap_or(ThreadUsageOutcome::Disabled))
+}
+
+pub(super) async fn consume_rate_limit_reset_credit_request(
+    request_handle: AppServerRequestHandle,
+    idempotency_key: String,
+    credit_id: Option<String>,
+) -> Result<ConsumeAccountRateLimitResetCreditResponse> {
+    let request_id = RequestId::String(format!("consume-rate-limit-reset-{}", Uuid::new_v4()));
+    request_handle
+        .request_typed(ClientRequest::ConsumeAccountRateLimitResetCredit {
+            request_id,
+            params: ConsumeAccountRateLimitResetCreditParams {
+                idempotency_key,
+                credit_id,
+            },
+        })
+        .await
+        .wrap_err("account/rateLimitResetCredit/consume failed in TUI")
+}
+
+pub(super) async fn fetch_workspace_messages(
+    request_handle: AppServerRequestHandle,
+) -> Result<farai_app_server_protocol::GetWorkspaceMessagesResponse> {
+    let request_id = RequestId::String(format!("workspace-messages-{}", Uuid::new_v4()));
+    request_handle
+        .request_typed(ClientRequest::GetWorkspaceMessages {
+            request_id,
+            params: None,
+        })
+        .await
+        .wrap_err("account/workspaceMessages/read failed in TUI")
+}
+
+pub(super) async fn send_add_credits_nudge_email(
+    request_handle: AppServerRequestHandle,
+    credit_type: AddCreditsNudgeCreditType,
+) -> Result<farai_app_server_protocol::AddCreditsNudgeEmailStatus> {
+    let request_id = RequestId::String(format!("add-credits-nudge-{}", Uuid::new_v4()));
+    let response: farai_app_server_protocol::SendAddCreditsNudgeEmailResponse = request_handle
+        .request_typed(ClientRequest::SendAddCreditsNudgeEmail {
+            request_id,
+            params: SendAddCreditsNudgeEmailParams { credit_type },
+        })
+        .await
+        .wrap_err("account/sendAddCreditsNudgeEmail failed in TUI")?;
+
+    Ok(response.status)
+}
+
+pub(super) async fn fetch_skills_list(
+    request_handle: AppServerRequestHandle,
+    request_id: RequestId,
+    params: SkillsListParams,
+) -> Result<SkillsListResponse> {
+    request_handle
+        .request_typed(ClientRequest::SkillsList { request_id, params })
+        .await
+        .wrap_err("skills/list failed in TUI")
+}
+
+pub(super) async fn fetch_connectors_list(
+    request_handle: AppServerRequestHandle,
+    force_refetch: bool,
+    thread_id: Option<String>,
+) -> Result<ConnectorsSnapshot> {
+    let request_id = RequestId::String(format!("apps-list-{}", Uuid::new_v4()));
+    let response: AppsListResponse = request_handle
+        .request_typed(ClientRequest::AppsList {
+            request_id,
+            params: AppsListParams {
+                cursor: None,
+                limit: None,
+                thread_id,
+                force_refetch,
+            },
+        })
+        .await
+        .wrap_err("app/list failed in TUI")?;
+    Ok(ConnectorsSnapshot {
+        connectors: response.data.into_iter().map(app_info_from_api).collect(),
+    })
+}
+
+pub(super) async fn fetch_plugins_list(
+    request_handle: AppServerRequestHandle,
+    cwd: PathBuf,
+) -> Result<PluginListResponse> {
+    let mut response = request_plugin_list(request_handle, cwd)
+        .await
+        .wrap_err("plugin/list failed while loading the plugins menu")?;
+    hide_cli_only_plugin_marketplaces(&mut response);
+    Ok(response)
+}
+
+pub(super) async fn fetch_additional_plugin_remote_sections(
+    request_handle: AppServerRequestHandle,
+    cwd: PathBuf,
+    plugin_sharing_enabled: bool,
+    remote_plugin_enabled: bool,
+) -> (Vec<PluginMarketplaceEntry>, Vec<PluginRemoteSectionError>) {
+    let mut marketplaces = Vec::new();
+    let mut section_errors = Vec::new();
+    let mut sections = Vec::new();
+    if !remote_plugin_enabled {
+        sections.push((
+            "vertical",
+            "farai Curated",
+            vec![PluginListMarketplaceKind::Vertical],
+        ));
+    }
+    sections.push((
+        "workspace",
+        "Workspace",
+        vec![PluginListMarketplaceKind::WorkspaceDirectory],
+    ));
+    if plugin_sharing_enabled {
+        sections.push((
+            "shared-with-me",
+            "Shared with me",
+            vec![PluginListMarketplaceKind::SharedWithMe],
+        ));
+    } else {
+        section_errors.push(plugin_sharing_disabled_remote_section_error());
+    }
+
+    for (section_id, label, marketplace_kinds) in sections {
+        match request_plugin_list_for_kinds(request_handle.clone(), cwd.clone(), marketplace_kinds)
+            .await
+        {
+            Ok(mut response) => {
+                hide_cli_only_plugin_marketplaces(&mut response);
+                marketplaces.extend(response.marketplaces);
+            }
+            Err(err) => {
+                let message = format!("{err:#}");
+                section_errors.push(PluginRemoteSectionError {
+                    section_id: section_id.to_string(),
+                    label: label.to_string(),
+                    message: plugin_remote_section_error_message(label, &message),
+                });
+            }
+        }
+    }
+
+    (marketplaces, section_errors)
+}
+
+fn plugin_remote_section_error_message(label: &str, err: &str) -> String {
+    let next_step = plugin_remote_section_error_next_step(label, err);
+    if next_step.is_empty() {
+        err.to_string()
+    } else {
+        format!("{err} {next_step}")
+    }
+}
+
+fn plugin_remote_section_error_next_step(label: &str, err: &str) -> &'static str {
+    let err = err.to_ascii_lowercase();
+    if err.contains("api key auth is not supported") {
+        "Sign in with ChatGPT auth; API key auth cannot load remote plugin catalogs"
+    } else if err.contains("authentication required")
+        || err.contains("not signed in")
+        || err.contains("not logged in")
+    {
+        "Sign in to ChatGPT, then try loading this section again"
+    } else if err.contains("farai plugins are disabled")
+        || err.contains("plugin sharing is disabled")
+        || err.contains("plugin sharing is not enabled")
+        || err.contains("feature disabled")
+    {
+        "Ask a workspace admin to enable farai plugins or plugin sharing"
+    } else if err.contains("workspace") && (err.contains("access") || err.contains("mismatch")) {
+        "Switch to the matching workspace or ask the sharer for access"
+    } else if err.contains("not found") || err.contains("status 404") {
+        "Check that you are signed in to the correct workspace and still have access"
+    } else if err.contains("old build") || err.contains("update farai") || err.contains("stale") {
+        "Update farai, then try opening the shared plugin again"
+    } else if err.contains("service unavailable")
+        || err.contains("temporarily unavailable")
+        || err.contains("status 503")
+        || err.contains("failed to send")
+        || err.contains("request")
+        || err.contains("status")
+    {
+        "Try again later; local plugin functionality is still available"
+    } else if err.contains("disabled by admin") || err.contains("admin disabled") {
+        "Ask a workspace admin to confirm plugin access"
+    } else if label == "Shared with me" && err.contains("plugin") && err.contains("disabled") {
+        "Ask the sharer or a workspace admin to confirm plugin access"
+    } else {
+        ""
+    }
+}
+
+fn plugin_sharing_disabled_remote_section_error() -> PluginRemoteSectionError {
+    PluginRemoteSectionError {
+        section_id: "shared-with-me".to_string(),
+        label: "Shared with me".to_string(),
+        message: "Enable plugin sharing for this farai session to load shared plugins".to_string(),
+    }
+}
+
+const CLI_HIDDEN_PLUGIN_MARKETPLACES: &[&str] = &["openai-bundled"];
+
+pub(super) fn hide_cli_only_plugin_marketplaces(response: &mut PluginListResponse) {
+    response
+        .marketplaces
+        .retain(|marketplace| !CLI_HIDDEN_PLUGIN_MARKETPLACES.contains(&marketplace.name.as_str()));
+}
+
+pub(super) async fn request_plugin_list(
+    request_handle: AppServerRequestHandle,
+    cwd: PathBuf,
+) -> Result<PluginListResponse> {
+    request_plugin_list_with_marketplace_kinds(request_handle, cwd, /*marketplace_kinds*/ None)
+        .await
+}
+
+pub(super) async fn request_plugin_list_for_kinds(
+    request_handle: AppServerRequestHandle,
+    cwd: PathBuf,
+    marketplace_kinds: Vec<PluginListMarketplaceKind>,
+) -> Result<PluginListResponse> {
+    request_plugin_list_with_marketplace_kinds(request_handle, cwd, Some(marketplace_kinds)).await
+}
+
+async fn request_plugin_list_with_marketplace_kinds(
+    request_handle: AppServerRequestHandle,
+    cwd: PathBuf,
+    marketplace_kinds: Option<Vec<PluginListMarketplaceKind>>,
+) -> Result<PluginListResponse> {
+    let cwd = AbsolutePathBuf::try_from(cwd).wrap_err("plugin list cwd must be absolute")?;
+    let request_id = RequestId::String(format!("plugin-list-{}", Uuid::new_v4()));
+    request_handle
+        .request_typed(ClientRequest::PluginList {
+            request_id,
+            params: PluginListParams {
+                cwds: Some(vec![cwd]),
+                marketplace_kinds,
+                force_refetch: false,
+            },
+        })
+        .await
+        .wrap_err("plugin/list failed in TUI")
+}
+
+pub(super) async fn fetch_plugin_detail(
+    request_handle: AppServerRequestHandle,
+    params: PluginReadParams,
+) -> Result<PluginReadResponse> {
+    let request_id = RequestId::String(format!("plugin-read-{}", Uuid::new_v4()));
+    request_handle
+        .request_typed(ClientRequest::PluginRead { request_id, params })
+        .await
+        .wrap_err("plugin/read failed in TUI")
+}
+
+pub(super) async fn fetch_marketplace_add(
+    request_handle: AppServerRequestHandle,
+    cwd: PathBuf,
+    source: String,
+) -> Result<MarketplaceAddResponse> {
+    let cwd = AbsolutePathBuf::try_from(cwd).wrap_err("marketplace/add cwd must be absolute")?;
+    let source = marketplace_add_source_for_request(cwd.as_path(), source);
+    let request_id = RequestId::String(format!("marketplace-add-{}", Uuid::new_v4()));
+    request_handle
+        .request_typed(ClientRequest::MarketplaceAdd {
+            request_id,
+            params: MarketplaceAddParams {
+                source,
+                ref_name: None,
+                sparse_paths: None,
+            },
+        })
+        .await
+        .wrap_err("marketplace/add failed in TUI")
+}
+
+fn marketplace_add_source_for_request(cwd: &std::path::Path, source: String) -> String {
+    let (base_source, suffix) = if let Some((base, ref_name)) = source.rsplit_once('#') {
+        (base, Some(format!("#{ref_name}")))
+    } else if let Some((base, ref_name)) = source.rsplit_once('@') {
+        (base, Some(format!("@{ref_name}")))
+    } else {
+        (source.as_str(), None)
+    };
+
+    if matches!(base_source, "." | "..")
+        || base_source.starts_with("./")
+        || base_source.starts_with("../")
+        || base_source.starts_with(".\\")
+        || base_source.starts_with("..\\")
+    {
+        let mut resolved = AbsolutePathBuf::resolve_path_against_base(base_source, cwd)
+            .to_string_lossy()
+            .into_owned();
+        if let Some(suffix) = suffix {
+            resolved.push_str(&suffix);
+        }
+        return resolved;
+    }
+
+    source
+}
+
+pub(super) async fn fetch_marketplace_remove(
+    request_handle: AppServerRequestHandle,
+    marketplace_name: String,
+) -> Result<MarketplaceRemoveResponse> {
+    let request_id = RequestId::String(format!("marketplace-remove-{}", Uuid::new_v4()));
+    request_handle
+        .request_typed(ClientRequest::MarketplaceRemove {
+            request_id,
+            params: MarketplaceRemoveParams { marketplace_name },
+        })
+        .await
+        .wrap_err("marketplace/remove failed in TUI")
+}
+
+pub(super) async fn fetch_marketplace_upgrade(
+    request_handle: AppServerRequestHandle,
+    marketplace_name: Option<String>,
+) -> Result<MarketplaceUpgradeResponse> {
+    let request_id = RequestId::String(format!("marketplace-upgrade-{}", Uuid::new_v4()));
+    request_handle
+        .request_typed(ClientRequest::MarketplaceUpgrade {
+            request_id,
+            params: MarketplaceUpgradeParams { marketplace_name },
+        })
+        .await
+        .wrap_err("marketplace/upgrade failed in TUI")
+}
+pub(super) async fn fetch_plugin_install(
+    request_handle: AppServerRequestHandle,
+    location: PluginLocation,
+    plugin_name: String,
+) -> Result<PluginInstallResponse> {
+    let request_id = RequestId::String(format!("plugin-install-{}", Uuid::new_v4()));
+    let (marketplace_path, remote_marketplace_name) = location.into_request_params();
+    request_handle
+        .request_typed(ClientRequest::PluginInstall {
+            request_id,
+            params: PluginInstallParams {
+                marketplace_path,
+                remote_marketplace_name,
+                install_attempt_id: None,
+                plugin_name,
+            },
+        })
+        .await
+        .wrap_err("plugin/install failed in TUI")
+}
+
+pub(super) async fn fetch_plugin_uninstall(
+    request_handle: AppServerRequestHandle,
+    plugin_id: String,
+) -> Result<PluginUninstallResponse> {
+    let request_id = RequestId::String(format!("plugin-uninstall-{}", Uuid::new_v4()));
+    request_handle
+        .request_typed(ClientRequest::PluginUninstall {
+            request_id,
+            params: PluginUninstallParams { plugin_id },
+        })
+        .await
+        .wrap_err("plugin/uninstall failed in TUI")
+}
+
+pub(super) async fn write_plugin_enabled(
+    request_handle: AppServerRequestHandle,
+    plugin_id: String,
+    enabled: bool,
+) -> Result<ConfigWriteResponse> {
+    let request_id = RequestId::String(format!("plugin-enable-{}", Uuid::new_v4()));
+    request_handle
+        .request_typed(ClientRequest::ConfigValueWrite {
+            request_id,
+            params: ConfigValueWriteParams {
+                key_path: format!("plugins.{plugin_id}"),
+                value: serde_json::json!({ "enabled": enabled }),
+                merge_strategy: MergeStrategy::Upsert,
+                file_path: None,
+                expected_version: None,
+            },
+        })
+        .await
+        .wrap_err("config/value/write failed while updating plugin enablement in TUI")
+}
+
+pub(super) async fn write_hook_enabled(
+    request_handle: AppServerRequestHandle,
+    key: String,
+    enabled: bool,
+) -> Result<ConfigWriteResponse> {
+    let request_id = RequestId::String(format!("hooks-config-write-{}", Uuid::new_v4()));
+    request_handle
+        .request_typed(ClientRequest::ConfigBatchWrite {
+            request_id,
+            params: ConfigBatchWriteParams {
+                edits: vec![farai_app_server_protocol::ConfigEdit {
+                    key_path: "hooks.state".to_string(),
+                    value: serde_json::json!({
+                        key: {
+                            "enabled": enabled,
+                        }
+                    }),
+                    merge_strategy: MergeStrategy::Upsert,
+                }],
+                file_path: None,
+                expected_version: None,
+                reload_user_config: true,
+            },
+        })
+        .await
+        .wrap_err("config/batchWrite failed while updating hook enablement in TUI")
+}
+
+

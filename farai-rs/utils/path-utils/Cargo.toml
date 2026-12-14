@@ -1,0 +1,28 @@
+[package]
+edition = { workspace = true }
+license = { workspace = true }
+name = "farai-utils-path"
+version = { workspace = true }
+
+[lib]
+doctest = false
+
+[features]
+
+[dependencies]
+farai-utils-absolute-path = { workspace = true }
+dunce = { workspace = true }
+tempfile = { workspace = true }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+tempfile = { workspace = true }
+
+[target.'cfg(windows)']
+
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
+
+[lints]
+workspace = true

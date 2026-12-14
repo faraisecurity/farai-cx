@@ -1,0 +1,27 @@
+[package]
+edition = { workspace = true }
+license = { workspace = true }
+name = "farai-features"
+version = { workspace = true }
+
+[lib]
+doctest = false
+name = "farai_features"
+path = "src/lib.rs"
+
+[features]
+
+[dependencies]
+farai-network-policy-types = { workspace = true }
+farai-protocol = { workspace = true }
+farai-utils-redacted-string = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+toml = { workspace = true }
+tracing = { workspace = true, features = ["log"] }
+
+[dev-dependencies]
+pretty_assertions = { workspace = true }
+
+[lints]
+workspace = true

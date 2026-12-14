@@ -1,0 +1,19 @@
+[package]
+edition = { workspace = true }
+license = { workspace = true }
+name = "farai-guardian-budget-types"
+version = { workspace = true }
+
+[lib]
+doctest = false
+name = "farai_guardian_budget_types"
+path = "src/lib.rs"
+test = false
+
+[features]
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+
+[lints]
+workspace = true

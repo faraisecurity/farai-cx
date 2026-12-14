@@ -1,0 +1,49 @@
+[package]
+name = "farai-arg0"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[lib]
+name = "farai_arg0"
+path = "src/lib.rs"
+doctest = false
+
+[features]
+default = ["local-exec"]
+local-exec = ["dep:farai-apply-patch", "dep:farai-exec-server", "dep:farai-linux-sandbox", "dep:farai-sandboxing", "dep:farai-windows-sandbox"]
+
+[dependencies]
+anyhow = { workspace = true }
+farai-apply-patch = { workspace = true, optional = true }
+farai-async-utils = { workspace = true }
+farai-exec-server = { workspace = true, optional = true, default-features = false }
+farai-install-context = { workspace = true }
+farai-linux-sandbox = { workspace = true, optional = true, default-features = false }
+farai-sandboxing = { workspace = true, optional = true, default-features = false }
+farai-utils-absolute-path = { workspace = true }
+farai-utils-home-dir = { workspace = true }
+farai-utils-pty = { workspace = true }
+dotenvy = { workspace = true }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["rt-multi-thread"] }
+
+[dev-dependencies]
+insta = { workspace = true }
+pretty_assertions = { workspace = true }
+
+[target.'cfg(target_os = "linux")']
+
+
+[target.'cfg(target_os = "linux")'.dependencies]
+farai-process-hardening = { workspace = true }
+
+[target.'cfg(windows)']
+
+
+[target.'cfg(windows)'.dependencies]
+farai-windows-sandbox = { workspace = true, optional = true }
+pathdiff = { workspace = true }
+
+[lints]
+workspace = true

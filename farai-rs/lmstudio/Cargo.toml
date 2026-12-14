@@ -1,0 +1,42 @@
+[package]
+name = "farai-lmstudio"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+
+[package.metadata]
+cargo-shear = { ignored = ["rustls"] }
+
+[lib]
+name = "farai_lmstudio"
+path = "src/lib.rs"
+doctest = false
+
+[features]
+
+[dependencies]
+farai-http-client = { workspace = true }
+rustls = { workspace = true, features = ["prefer-post-quantum"] }
+serde_json = { workspace = true, features = ["arbitrary_precision"] }
+tokio = { version = "1", features = ["rt"] }
+tracing = { version = "0.1.44", features = ["log"] }
+which = "8.0"
+
+[dev-dependencies]
+wiremock = "0.6"
+tokio = { version = "1", features = ["full"] }
+
+[target.x86_64-unknown-linux-musl]
+
+
+[target.x86_64-unknown-linux-musl.dependencies]
+openssl-sys = { workspace = true, features = ["vendored"] }
+
+[target.aarch64-unknown-linux-musl]
+
+
+[target.aarch64-unknown-linux-musl.dependencies]
+openssl-sys = { workspace = true, features = ["vendored"] }
+
+[lints]
+workspace = true

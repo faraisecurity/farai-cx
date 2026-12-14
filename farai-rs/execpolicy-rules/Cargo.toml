@@ -1,0 +1,26 @@
+[package]
+name = "farai-execpolicy-rules"
+version = { workspace = true }
+edition = { workspace = true }
+license = { workspace = true }
+description = "In-memory execution policy rules and evaluation."
+
+[lib]
+name = "farai_execpolicy_rules"
+path = "src/lib.rs"
+test = false
+doctest = false
+
+[features]
+
+[dependencies]
+caseless = { workspace = true }
+farai-utils-absolute-path = { workspace = true }
+multimap = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+shlex = { workspace = true }
+thiserror = { workspace = true }
+unicode-normalization = { workspace = true }
+
+[lints]
+workspace = true
