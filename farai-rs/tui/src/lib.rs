@@ -47,6 +47,7 @@ use farai_app_server_client::InProcessAppServerClient;
 use farai_app_server_client::InProcessClientStartArgs;
 use farai_app_server_client::RemoteAppServerClient;
 use farai_app_server_client::RemoteAppServerConnectArgs;
+pub use app_server_session::set_cloud_thread_environments;
 pub use farai_app_server_client::RemoteAppServerEndpoint;
 use farai_app_server_client::TypedRequestError;
 #[cfg(feature = "local-harness")]

@@ -382,15 +382,15 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
         cli.remote.clone(),
         cli.remote_auth_token_env.clone(),
     )? {
-        return remote::run(cli, endpoint).await;
+        return remote::run(cli, endpoint, /*cloud*/ None).await;
     }
     // Cloud target (ADR 0009): `--session` always selects a cloud session; in
     // the public build the cloud is the default target when no --remote is
     // given at all.
     let cloud_is_default = cfg!(not(feature = "local-harness")) && !cli.cloud.enabled;
     if cli.session.is_some() || cloud_is_default {
-        let endpoint = cloud::cloud_session_endpoint(cli.session.clone()).await?;
-        return remote::run(cli, endpoint).await;
+        let target = cloud::cloud_session_target(cli.session.clone()).await?;
+        return remote::run(cli, target.endpoint, Some((target.client, target.session_id))).await;
     }
     #[cfg(not(feature = "local-harness"))]
     {
@@ -404,6 +404,9 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
                 "--trust cannot be combined with --ignore-user-config: saved project trust decisions must be checked"
             );
         }
+        if !cli.env.is_empty() {
+            anyhow::bail!("--env selects cloud session execution environments and requires a cloud session or --remote");
+        }
         if let Err(err) = set_default_originator("farai_exec".to_string()) {
             tracing::warn!(?err, "Failed to set codex exec originator override {err:?}");
         }
@@ -413,6 +416,7 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
             remote: _,
             remote_auth_token_env: _,
             session: _,
+            env: _,
             cloud,
             strict_config,
             shared,

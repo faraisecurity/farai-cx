@@ -59,19 +59,65 @@ pub(crate) struct DirectFileSystem {
     reuse_regular_file_types: bool,
 }
 
+/// Executor-imposed authority over every filesystem operation, derived from
+/// the same [`crate::LocalPermissionOverride`] provisioning as process exec.
+#[derive(Clone, Default)]
+enum LocalFsAuthority {
+    /// No local override: the controller-sent sandbox context is used as-is.
+    #[default]
+    None,
+    /// Connector deployments: every operation uses the executor-imposed
+    /// workspace-write context; the controller-sent context is irrelevant.
+    Scoped(Arc<FileSystemSandboxContext>),
+    /// Runner containers: the container is the boundary; every operation is
+    /// direct regardless of the controller-sent context.
+    ContainerIsolated,
+}
+
 #[derive(Clone, Default)]
 pub struct LocalFileSystem {
     sandboxed: Option<SandboxedFileSystem>,
+    authority: LocalFsAuthority,
 }
 
 impl LocalFileSystem {
     pub fn unsandboxed() -> Self {
-        Self { sandboxed: None }
+        Self {
+            sandboxed: None,
+            authority: LocalFsAuthority::None,
+        }
     }
 
     pub fn with_runtime_paths(runtime_paths: ExecServerRuntimeOptions) -> Self {
+        let authority = match &runtime_paths.local_permission_override {
+            Some(crate::LocalPermissionOverride::Scoped { cwd, network }) => {
+                LocalFsAuthority::Scoped(Arc::new(crate::process_sandbox::connector_scoped_context(
+                    cwd, *network,
+                )))
+            }
+            Some(crate::LocalPermissionOverride::ContainerIsolated) => {
+                LocalFsAuthority::ContainerIsolated
+            }
+            None => LocalFsAuthority::None,
+        };
         Self {
             sandboxed: Some(SandboxedFileSystem::new(runtime_paths)),
+            authority,
+        }
+    }
+
+    /// The single seam: resolves which sandbox context governs an fs request.
+    /// Under a local override the controller-sent context never reaches the
+    /// filesystem — Scoped substitutes the executor-imposed one,
+    /// ContainerIsolated drops it entirely (direct access).
+    fn effective_sandbox<'a>(
+        &'a self,
+        controller: Option<&'a FileSystemSandboxContext>,
+    ) -> Option<&'a FileSystemSandboxContext> {
+        match &self.authority {
+            LocalFsAuthority::Scoped(context) => Some(context.as_ref()),
+            LocalFsAuthority::ContainerIsolated => None,
+            LocalFsAuthority::None => controller,
         }
     }
 
@@ -91,6 +137,7 @@ impl LocalFileSystem {
         &'a dyn ExecutorFileSystem,
         Option<&'a FileSystemSandboxContext>,
     )> {
+        let sandbox = self.effective_sandbox(sandbox);
         if let Some(sandbox) = sandbox {
             sandbox.validate_file_system_paths_for_current_host()?;
         }
@@ -108,6 +155,7 @@ impl LocalFileSystem {
         &'a dyn ExecutorFileSystem,
         Option<&'a FileSystemSandboxContext>,
     )> {
+        let sandbox = self.effective_sandbox(sandbox);
         if let Some(sandbox) = sandbox {
             sandbox.validate_file_system_paths_for_current_host()?;
         }
@@ -126,6 +174,7 @@ impl LocalFileSystem {
         mode: FsOpenMode,
         sandbox: Option<&FileSystemSandboxContext>,
     ) -> FileSystemResult<tokio::fs::File> {
+        let sandbox = self.effective_sandbox(sandbox);
         if let Some(sandbox) = sandbox {
             sandbox.validate_file_system_paths_for_current_host()?;
             let needs_sandbox = match mode {
@@ -1152,6 +1201,10 @@ fn system_time_to_unix_ms(time: SystemTime) -> i64 {
 #[cfg(all(test, any(unix, windows)))]
 #[path = "local_file_system_path_uri_tests.rs"]
 mod path_uri_tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "local_file_system_override_tests.rs"]
+mod override_tests;
 
 #[cfg(all(test, unix))]
 mod tests {

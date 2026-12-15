@@ -27,8 +27,10 @@ pub async fn platform_connect(
     session_id: &str,
     name: Option<String>,
     yes: bool,
+    no_network: bool,
     arg0_paths: farai_arg0::Arg0DispatchPaths,
 ) -> anyhow::Result<()> {
+    let network_policy = connector_network_policy(no_network);
     let fresh = ensure_fresh_platform_token(&DefaultKeyringStore).await?;
     let http = http_client();
     let auth_config = fetch_auth_config(&http, &fresh.config.api_url).await?;
@@ -61,11 +63,24 @@ pub async fn platform_connect(
         eprintln!("  session:     {session_id}");
         eprintln!("  environment: {name}");
         eprintln!();
-        eprintln!(
-            "The cloud agent will run commands on this machine as your OS user, \
-             inside the local sandbox and scoped to the current directory. \
-             Every command is printed here and logged. Ctrl-C disconnects."
-        );
+        if no_network {
+            eprintln!(
+                "The cloud agent will run commands on this machine as your OS user, \
+                 inside the local sandbox: commands can read files on this machine, \
+                 can only write inside {}, and have no network access. Every command \
+                 is printed here and logged. Ctrl-C disconnects.",
+                cwd.display()
+            );
+        } else {
+            eprintln!(
+                "The cloud agent will run commands on this machine as your OS user, \
+                 inside the local sandbox: commands can read files on this machine, \
+                 can only write inside {}, and can use this machine's network \
+                 (including VPN-only hosts) — pass --no-network to block network \
+                 access. Every command is printed here and logged. Ctrl-C disconnects.",
+                cwd.display()
+            );
+        }
         eprint!("type \"yes\" to continue: ");
         std::io::stderr().flush().ok();
         let mut line = String::new();
@@ -116,7 +131,14 @@ pub async fn platform_connect(
     let runtime_paths =
         ExecServerRuntimeOptions::new(self_exe, arg0_paths.farai_linux_sandbox_exe.clone())
             .map_err(anyhow::Error::new)?
-            .with_exec_observer(observer);
+            .with_exec_observer(observer)
+            .with_local_permission_override(Some(
+                farai_exec_server::LocalPermissionOverride::Scoped {
+                    cwd: farai_utils_absolute_path::AbsolutePathBuf::from_absolute_path(&cwd)
+                        .context("connector cwd is not absolute")?,
+                    network: network_policy,
+                },
+            ));
 
     let auth = platform_bearer_auth_provider(created.environment_token.clone())
         .map_err(anyhow::Error::new)?;
@@ -146,6 +168,17 @@ pub async fn platform_connect(
     result
 }
 
+/// Maps the `--no-network` flag onto the executor-local network policy:
+/// the connector default allows this machine's network (VPN use case) and
+/// `--no-network` restores isolation.
+fn connector_network_policy(no_network: bool) -> farai_protocol::permissions::NetworkSandboxPolicy {
+    if no_network {
+        farai_protocol::permissions::NetworkSandboxPolicy::Restricted
+    } else {
+        farai_protocol::permissions::NetworkSandboxPolicy::Enabled
+    }
+}
+
 fn shell_join(argv: &[String]) -> String {
     argv.iter()
         .map(|arg| {
@@ -160,4 +193,26 @@ fn shell_join(argv: &[String]) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::connector_network_policy;
+    use farai_protocol::permissions::NetworkSandboxPolicy;
+
+    #[test]
+    fn connector_network_defaults_to_enabled() {
+        assert_eq!(
+            connector_network_policy(false),
+            NetworkSandboxPolicy::Enabled
+        );
+    }
+
+    #[test]
+    fn no_network_flag_restores_isolation() {
+        assert_eq!(
+            connector_network_policy(true),
+            NetworkSandboxPolicy::Restricted
+        );
+    }
 }

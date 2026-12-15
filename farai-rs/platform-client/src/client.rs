@@ -123,10 +123,11 @@ pub struct ConnectorEnvironment {
     pub environment_token: String,
 }
 
-#[derive(Debug, serde::Deserialize)]
+#[derive(Debug, Clone, serde::Deserialize)]
 pub struct EnvironmentInfo {
     pub id: String,
     pub name: String,
+    pub kind: String,
     pub status: String,
 }
 
@@ -246,6 +247,20 @@ impl PlatformClient {
             .send()
             .await?;
         self.decode(response, "list sessions").await
+    }
+
+    /// Lists the execution environments registered on a session.
+    pub async fn list_environments(
+        &self,
+        session_id: &str,
+    ) -> anyhow::Result<Vec<EnvironmentInfo>> {
+        let response = self
+            .http
+            .get(self.url(&format!("/v1/sessions/{session_id}/environments")))
+            .bearer_auth(&self.token)
+            .send()
+            .await?;
+        self.decode(response, "list environments").await
     }
 
     /// Creates a connector environment on a session. The returned

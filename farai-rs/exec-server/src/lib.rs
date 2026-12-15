@@ -254,6 +254,7 @@ pub use resolved_capability::ResolvedSelectedCapabilityRoot;
 pub use resolved_capability::SelectedCapabilityRootsStatus;
 pub use runtime_options::ExecObserver;
 pub use runtime_options::ExecServerRuntimeOptions;
+pub use runtime_options::LocalPermissionOverride;
 pub use server::ConcurrentRequestLimit;
 pub use server::DEFAULT_LISTEN_URL;
 pub use server::ExecServerListenUrlParseError;

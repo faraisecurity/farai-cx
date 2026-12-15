@@ -85,6 +85,11 @@ pub struct Cli {
     #[arg(long = "session", value_name = "SESSION_ID")]
     pub session: Option<String>,
 
+    /// Select a cloud session execution environment by name or id. Repeatable.
+    /// Defaults to every paired environment of the session, runners first.
+    #[arg(long = "env", value_name = "NAME_OR_ID")]
+    pub env: Vec<String>,
+
     #[clap(flatten)]
     pub shared: TuiSharedCliOptions,
 

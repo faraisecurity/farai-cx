@@ -11,7 +11,7 @@ pub struct CloudOptions {
     pub enabled: bool,
 
     /// Use this saved Cloud environment when starting a thread with --cloud.
-    #[arg(id = "cloud_env", long = "env", value_name = "ENV_ID")]
+    #[arg(id = "cloud_env", long = "cloud-env", value_name = "ENV_ID")]
     pub environment: Option<String>,
 }
 

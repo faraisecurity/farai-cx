@@ -25,9 +25,11 @@ farai-exec-server = { workspace = true, optional = true }
 farai-features = { workspace = true, optional = true }
 farai-git-utils = { workspace = true, optional = true }
 farai-http-client = { workspace = true }
+farai-platform-client = { workspace = true }
 farai-otel = { workspace = true }
 farai-protocol = { workspace = true }
 farai-utils-absolute-path = { workspace = true }
+farai-utils-path-uri = { workspace = true }
 farai-utils-home-dir = { workspace = true }
 color-eyre = { workspace = true }
 futures = { workspace = true }

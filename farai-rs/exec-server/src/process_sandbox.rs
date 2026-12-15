@@ -51,13 +51,18 @@ pub(crate) async fn prepare_exec_request_with_telemetry(
     credential_brokers: &RemoteCredentialBrokerCache,
     telemetry: &ProcessTelemetry,
 ) -> Result<(WrappedSandboxCommand, Option<NetworkProxyHandle>), JSONRPCErrorError> {
+    let local_override = runtime_paths.and_then(|paths| paths.local_permission_override.clone());
     let transparent_tcp = params.requests_transparent_tcp();
-    if transparent_tcp && (!cfg!(target_os = "linux") || params.sandbox.is_none()) {
+    if local_override.is_none()
+        && transparent_tcp
+        && (!cfg!(target_os = "linux") || params.sandbox.is_none())
+    {
         return Err(invalid_params(
             "transparent TCP requires a managed Linux sandbox".into(),
         ));
     }
-    if let Some(sandbox) = params.sandbox.as_ref()
+    if local_override.is_none()
+        && let Some(sandbox) = params.sandbox.as_ref()
         && sandbox.windows_sandbox_selection == WindowsSandboxSelection::Mxc
     {
         if params.arg0.is_some() {
@@ -83,7 +88,12 @@ pub(crate) async fn prepare_exec_request_with_telemetry(
         telemetry,
     )
     .await?;
-    let Some(sandbox_context) = params.sandbox.as_ref() else {
+    if matches!(
+        local_override,
+        Some(crate::LocalPermissionOverride::ContainerIsolated)
+    ) {
+        // Runner containers are themselves the isolation boundary; nothing the
+        // controller sends can change how commands execute inside them.
         validate_native_cwd(&params.cwd)?;
         let prepared = WrappedSandboxCommand::native(
             params.argv.clone(),
@@ -93,7 +103,35 @@ pub(crate) async fn prepare_exec_request_with_telemetry(
         )
         .map_err(|err| invalid_params(err.to_string()))?;
         return Ok((prepared, proxy_handle));
+    }
+    // The executor-imposed permission authority wins over anything the
+    // controller sent — including a missing sandbox context, a Disabled or
+    // External profile, or one with wider filesystem grants. Connector
+    // deployments always execute inside the local workspace-write profile
+    // chosen at consent time: read anywhere, write only inside the connector
+    // cwd, network as locally decided.
+    let local_context = match &local_override {
+        Some(crate::LocalPermissionOverride::Scoped { cwd, network }) => {
+            Some(connector_scoped_context(cwd, *network))
+        }
+        _ => None,
     };
+    let sandbox_context: &farai_file_system::FileSystemSandboxContext =
+        match (local_context.as_ref(), params.sandbox.as_ref()) {
+            (Some(local), _) => local,
+            (None, Some(remote)) => remote,
+            (None, None) => {
+                validate_native_cwd(&params.cwd)?;
+                let prepared = WrappedSandboxCommand::native(
+                    params.argv.clone(),
+                    params.cwd.clone(),
+                    env,
+                    params.arg0.clone(),
+                )
+                .map_err(|err| invalid_params(err.to_string()))?;
+                return Ok((prepared, proxy_handle));
+            }
+        };
     let runtime_paths = runtime_paths.ok_or_else(|| {
         ProcessStartErrorData::SandboxUnavailable.attach_to(invalid_params(
             "sandbox runtime paths are not configured".to_string(),
@@ -111,7 +149,11 @@ pub(crate) async fn prepare_exec_request_with_telemetry(
     #[cfg(target_os = "macos")]
     let sandbox_manager = sandbox_manager
         .with_allowed_symlinked_codex_home(runtime_paths.allowed_symlinked_codex_home.clone());
-    let enforce_managed_network = params.enforce_managed_network || transparent_tcp;
+    let enforce_managed_network = if local_override.is_some() {
+        false
+    } else {
+        params.enforce_managed_network || transparent_tcp
+    };
     let (selection, windows_sandbox_level) = sandbox_selection(sandbox_context);
     let (program, args) = params
         .argv
@@ -312,6 +354,23 @@ fn sandbox_preparation_error(err: impl std::fmt::Display) -> JSONRPCErrorError {
     ProcessStartErrorData::SandboxPreparation.attach_to(invalid_params(format!(
         "failed to prepare process sandbox: {err}"
     )))
+}
+
+/// The connector-imposed workspace-write profile: read anywhere on this
+/// machine, write only inside the connector cwd (plus the platform temp
+/// directories the workspace-write policy always grants), network as decided
+/// locally at consent time. Constructed entirely from executor-local inputs —
+/// nothing in it derives from controller-sent fields.
+pub(crate) fn connector_scoped_context(
+    cwd: &farai_utils_absolute_path::AbsolutePathBuf,
+    network: farai_protocol::permissions::NetworkSandboxPolicy,
+) -> farai_file_system::FileSystemSandboxContext {
+    let cwd_uri = PathUri::from_abs_path(cwd);
+    let profile = farai_protocol::models::PermissionProfile::workspace_write_with_path_uris(
+        &[], network, false, false,
+    )
+    .materialize_project_roots_with_path_uris(std::slice::from_ref(&cwd_uri));
+    farai_file_system::FileSystemSandboxContext::from_permission_profile(profile, cwd_uri)
 }
 
 pub(crate) fn validate_native_cwd(cwd: &PathUri) -> Result<(), JSONRPCErrorError> {

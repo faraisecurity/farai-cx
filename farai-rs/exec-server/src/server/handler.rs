@@ -307,6 +307,19 @@ impl ExecServerHandler {
         params: HttpRequestParams,
     ) -> Result<(), JSONRPCErrorError> {
         self.require_initialized_for("http")?;
+        // This RPC makes the executor itself open network connections on the
+        // controller's behalf. Under a connector-scoped override the local
+        // network choice governs: a Restricted (--no-network) executor must
+        // refuse, since consent promised no network use at all.
+        if let Some(crate::LocalPermissionOverride::Scoped { network, .. }) =
+            &self.runtime_paths.local_permission_override
+            && *network == farai_protocol::permissions::NetworkSandboxPolicy::Restricted
+        {
+            return Err(invalid_params(
+                "http requests are unavailable: this executor runs with network access disabled"
+                    .to_string(),
+            ));
+        }
         let stream_response = params.stream_response;
         let http_request_id = params.request_id.clone();
         if stream_response {

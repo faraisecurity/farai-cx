@@ -245,12 +245,18 @@ pub fn session_app_websocket_url(gateway_url: &str, session_id: &str) -> anyhow:
     ))
 }
 
-/// Resolve which cloud session a command should attach to: the explicit
-/// `--session` id, or a fresh session in the default project.
-pub async fn resolve_cloud_session_endpoint(
+/// A resolved cloud session plus the platform client valid for its org.
+pub struct CloudSessionResolution {
+    pub endpoint: CloudSessionEndpoint,
+    pub client: crate::client::PlatformClient,
+}
+
+/// Resolve which cloud session a command should attach to, keeping the
+/// platform client for follow-up control-api calls such as environment lists.
+pub async fn resolve_cloud_session(
     store: &dyn KeyringStore,
     session_override: Option<&str>,
-) -> anyhow::Result<CloudSessionEndpoint> {
+) -> anyhow::Result<CloudSessionResolution> {
     let fresh = ensure_fresh_platform_token(store).await?;
     let http = http_client();
     let auth_config = fetch_auth_config(&http, &fresh.config.api_url).await?;
@@ -267,11 +273,23 @@ pub async fn resolve_cloud_session_endpoint(
             client.create_session(&project).await?.id
         }
     };
-    Ok(CloudSessionEndpoint {
-        websocket_url: session_app_websocket_url(&auth_config.gateway_url, &session_id)?,
-        access_token: fresh.access_token,
-        session_id,
+    Ok(CloudSessionResolution {
+        endpoint: CloudSessionEndpoint {
+            websocket_url: session_app_websocket_url(&auth_config.gateway_url, &session_id)?,
+            access_token: fresh.access_token,
+            session_id,
+        },
+        client,
     })
+}
+
+/// Resolve which cloud session a command should attach to: the explicit
+/// `--session` id, or a fresh session in the default project.
+pub async fn resolve_cloud_session_endpoint(
+    store: &dyn KeyringStore,
+    session_override: Option<&str>,
+) -> anyhow::Result<CloudSessionEndpoint> {
+    Ok(resolve_cloud_session(store, session_override).await?.endpoint)
 }
 
 #[cfg(test)]

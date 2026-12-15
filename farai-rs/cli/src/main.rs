@@ -700,6 +700,9 @@ struct PlatformConnectCommand {
     /// Skip the interactive consent prompt.
     #[arg(long = "yes")]
     yes: bool,
+    /// Isolate commands from this machine's network (the pre-WS7d behavior).
+    #[arg(long = "no-network")]
+    no_network: bool,
 }
 
 #[derive(Debug, Parser)]
@@ -2141,7 +2144,7 @@ async fn dispatch_cli(
                 dispatch_platform_sessions(cmd).await?;
             }
             PlatformSubcommand::Connect(cmd) => {
-                farai_cli::connect::platform_connect(&cmd.session, cmd.name, cmd.yes, arg0_paths)
+                farai_cli::connect::platform_connect(&cmd.session, cmd.name, cmd.yes, cmd.no_network, arg0_paths)
                     .await?;
             }
         },
@@ -2167,7 +2170,7 @@ async fn dispatch_cli(
         }
         #[cfg(not(feature = "local-harness"))]
         Some(Subcommand::Connect(cmd)) => {
-            farai_cli::connect::platform_connect(&cmd.session, cmd.name, cmd.yes, arg0_paths)
+            farai_cli::connect::platform_connect(&cmd.session, cmd.name, cmd.yes, cmd.no_network, arg0_paths)
                 .await?;
         }
     }
@@ -2750,20 +2753,60 @@ async fn print_app_server_remote_control_output(
 }
 
 /// Resolve the platform cloud session a TUI should attach to into a remote
-/// app-server endpoint carrying the platform token as its bearer.
+/// app-server endpoint carrying the platform token as its bearer. Also
+/// resolves the session's execution environment selection (`--env` or every
+/// paired environment) through a short-lived probe connection, since the
+/// TUI only establishes its own connection afterwards.
 async fn resolve_cloud_tui_endpoint(
     session: Option<String>,
+    requested_envs: &[String],
 ) -> anyhow::Result<farai_tui::RemoteAppServerEndpoint> {
-    let resolved = farai_platform_client::cloud::resolve_cloud_session_endpoint(
+    let resolved = farai_platform_client::cloud::resolve_cloud_session(
         &farai_keyring_store::DefaultKeyringStore,
         session.as_deref(),
     )
     .await?;
-    Ok(farai_tui::RemoteAppServerEndpoint::WebSocket {
-        websocket_url: resolved.websocket_url,
-        auth_token: Some(resolved.access_token),
+    let endpoint = farai_tui::RemoteAppServerEndpoint::WebSocket {
+        websocket_url: resolved.endpoint.websocket_url.clone(),
+        auth_token: Some(resolved.endpoint.access_token.clone()),
         wake_on_connect: true,
-    })
+    };
+    let session_id = resolved.endpoint.session_id.clone();
+    let available = resolved.client.list_environments(&session_id).await?;
+    let probe = farai_app_server_client::RemoteAppServerClient::connect(
+        farai_app_server_client::RemoteAppServerConnectArgs {
+            required_human_approval: false,
+            endpoint: farai_app_server_client::RemoteAppServerEndpoint::WebSocket {
+                websocket_url: resolved.endpoint.websocket_url,
+                auth_token: Some(resolved.endpoint.access_token),
+                wake_on_connect: true,
+            },
+            client_name: "farai_tui_env_probe".into(),
+            client_version: env!("CARGO_PKG_VERSION").into(),
+            experimental_api: true,
+            mcp_server_openai_form_elicitation: false,
+            opt_out_notification_methods: Vec::new(),
+            channel_capacity: farai_app_server_client::DEFAULT_REMOTE_CHANNEL_CAPACITY,
+        },
+    )
+    .await?;
+    let probe = farai_app_server_client::AppServerClient::Remote(probe);
+    let selection = farai_app_server_client::session_environments::resolve_session_environments(
+        &probe,
+        &available,
+        requested_envs,
+        &session_id,
+    )
+    .await
+    .map_err(|error| anyhow::anyhow!("{error}"))?;
+    drop(probe);
+    if let Some(hint) = &selection.hint {
+        eprintln!("{hint}");
+    }
+    farai_tui::set_cloud_thread_environments(
+        (!selection.environments.is_empty()).then_some(selection.environments),
+    );
+    Ok(endpoint)
 }
 
 async fn run_interactive_tui(
@@ -2812,7 +2855,7 @@ async fn run_interactive_tui(
             let cloud_is_default =
                 cfg!(not(feature = "local-harness")) && !interactive.cloud.enabled;
             if interactive.session.is_some() || cloud_is_default {
-                match resolve_cloud_tui_endpoint(interactive.session.clone()).await {
+                match resolve_cloud_tui_endpoint(interactive.session.clone(), &interactive.env).await {
                     Ok(endpoint) => Some(endpoint),
                     Err(err) => {
                         return Ok(AppExitInfo::fatal(format!("{err:#}")));

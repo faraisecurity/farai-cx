@@ -25,6 +25,7 @@ chrono = { workspace = true }
 clap = { workspace = true, features = ["derive", "env"] }
 clap_complete = { workspace = true }
 farai-app-server-daemon = { workspace = true }
+farai-app-server-client = { workspace = true, default-features = false }
 farai-app-server-protocol = { workspace = true, optional = true }
 farai-arg0 = { workspace = true }
 farai-build-info = { workspace = true }
@@ -79,7 +80,7 @@ which = { workspace = true }
 [dev-dependencies]
 assert_cmd = { workspace = true }
 assert_matches = { workspace = true }
-farai-app-server-client = { workspace = true }
+farai-app-server-client = { workspace = true, default-features = false }
 farai-utils-pty = { workspace = true }
 flate2 = { workspace = true }
 insta = { workspace = true }

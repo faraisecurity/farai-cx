@@ -27,6 +27,22 @@ impl PartialEq for ExecObserver {
 
 impl Eq for ExecObserver {}
 
+/// Executor-imposed permission authority. When provisioned, the controller's
+/// sandbox choice is irrelevant: every request executes under the local rule.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum LocalPermissionOverride {
+    /// The container is the isolation boundary (runner deployments); every
+    /// request executes natively regardless of the controller-sent sandbox.
+    ContainerIsolated,
+    /// Connector deployments: every request executes inside the
+    /// executor-imposed workspace-write profile — read anywhere, write only
+    /// inside `cwd` — with the network policy chosen locally at consent time.
+    Scoped {
+        cwd: AbsolutePathBuf,
+        network: farai_protocol::permissions::NetworkSandboxPolicy,
+    },
+}
+
 /// Paths and sandbox settings initialized when creating an executor.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ExecServerRuntimeOptions {
@@ -42,6 +58,11 @@ pub struct ExecServerRuntimeOptions {
     pub linux_sandbox_pid_namespace: LinuxSandboxPidNamespace,
     /// Enable transparent TCP for managed Linux command launches.
     pub linux_sandbox_transparent_tcp: bool,
+    /// Executor-imposed permission authority for every exec request. When
+    /// set, the controller-sent sandbox context, its absence, and the
+    /// managed-network/transparent-TCP flags are all ignored in favor of the
+    /// local rule; nothing from the controller can widen or switch it off.
+    pub local_permission_override: Option<LocalPermissionOverride>,
     /// Trusted startup routing; request policy still controls destination access.
     pub proxy_private_ips_via_upstream: bool,
     /// Mandatory next hop for opaque SOCKS TCP when set by provisioning.
@@ -75,6 +96,7 @@ impl ExecServerRuntimeOptions {
             exec_observer: None,
             linux_sandbox_pid_namespace: LinuxSandboxPidNamespace::default(),
             linux_sandbox_transparent_tcp: false,
+            local_permission_override: None,
             proxy_private_ips_via_upstream: false,
             tcp_upstream_proxy: None,
             prefer_mxc: None,
@@ -93,6 +115,16 @@ impl ExecServerRuntimeOptions {
 
     pub fn with_linux_sandbox_transparent_tcp(mut self, enabled: bool) -> Self {
         self.linux_sandbox_transparent_tcp = enabled;
+        self
+    }
+
+    /// Applies the executor-imposed permission authority chosen by trusted
+    /// executor provisioning; remote request policy cannot change it.
+    pub fn with_local_permission_override(
+        mut self,
+        override_rule: Option<LocalPermissionOverride>,
+    ) -> Self {
+        self.local_permission_override = override_rule;
         self
     }
 

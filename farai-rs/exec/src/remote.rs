@@ -9,7 +9,11 @@ use farai_app_server_client::RemoteAppServerEndpoint;
 #[cfg(feature = "local-harness")]
 use farai_app_server_client::cloud_backend;
 
-pub(super) async fn run(cli: Cli, endpoint: RemoteAppServerEndpoint) -> anyhow::Result<()> {
+pub(super) async fn run(
+    cli: Cli,
+    endpoint: RemoteAppServerEndpoint,
+    cloud: Option<(farai_platform_client::client::PlatformClient, String)>,
+) -> anyhow::Result<()> {
     anyhow::ensure!(
         !cli.trust
             && !cli.ignore_user_config
@@ -83,7 +87,49 @@ pub(super) async fn run(cli: Cli, endpoint: RemoteAppServerEndpoint) -> anyhow::
         })
         .await?,
     );
-    run_turn(client, turn, model, effort, /*environment*/ None).await
+    let environments = resolve_execution_environments(&client, &cloud, &cli.env).await?;
+    run_turn(client, turn, model, effort, /*environment*/ None, environments).await
+}
+
+/// Resolves the `thread/start`/`turn/start` environment selection for remote
+/// runs. Cloud sessions select every paired environment by default (runners
+/// first) or the `--env` names given; explicit `--remote` endpoints only
+/// resolve `--env` values as bare environment ids, since no control-api
+/// session is known. Prints the one-line hint when nothing was selected.
+async fn resolve_execution_environments(
+    client: &AppServerClient,
+    cloud: &Option<(farai_platform_client::client::PlatformClient, String)>,
+    requested: &[String],
+) -> anyhow::Result<Option<Vec<farai_app_server_protocol::TurnEnvironmentParams>>> {
+    use farai_app_server_client::session_environments::resolve_session_environments;
+    use farai_platform_client::client::EnvironmentInfo;
+
+    let selection = match cloud {
+        Some((platform, session_id)) => {
+            let available = platform.list_environments(session_id).await?;
+            resolve_session_environments(client, &available, requested, session_id).await.map_err(|error| anyhow::anyhow!("{error}"))?
+        }
+        None if !requested.is_empty() => {
+            let bare: Vec<EnvironmentInfo> = requested
+                .iter()
+                .map(|id| EnvironmentInfo {
+                    id: id.clone(),
+                    name: id.clone(),
+                    kind: String::new(),
+                    status: "paired".to_string(),
+                })
+                .collect();
+            resolve_session_environments(client, &bare, requested, /*session_id*/ "").await.map_err(|error| anyhow::anyhow!("{error}"))?
+        }
+        None => return Ok(None),
+    };
+    if let Some(hint) = &selection.hint {
+        eprintln!("{hint}");
+    }
+    if selection.environments.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(selection.environments))
 }
 
 pub(super) fn validate_cloud(cli: &Cli) -> anyhow::Result<()> {
@@ -117,6 +163,10 @@ pub(super) fn validate_cloud(cli: &Cli) -> anyhow::Result<()> {
         ),
         "Cloud does not support exec fork or review"
     );
+    anyhow::ensure!(
+        cli.env.is_empty(),
+        "--cloud cannot be combined with --env; session environments belong to cloud sessions, not the Cloud backend"
+    );
     Ok(())
 }
 
@@ -145,7 +195,7 @@ pub(super) async fn run_cloud(
         }
         None => None,
     };
-    run_turn(client, turn, model, /*effort*/ None, environment).await
+    run_turn(client, turn, model, /*effort*/ None, environment, /*environments*/ None).await
 }
 
 pub(super) struct PreparedTurn {
@@ -236,6 +286,7 @@ async fn run_turn(
     model: Option<String>,
     effort: Option<farai_protocol::openai_models::ReasoningEffort>,
     environment: Option<EnvironmentSelection>,
+    environments: Option<Vec<farai_app_server_protocol::TurnEnvironmentParams>>,
 ) -> anyhow::Result<()> {
     let PreparedTurn {
         session_id,
@@ -245,6 +296,7 @@ async fn run_turn(
     } = turn;
     let is_cloud = matches!(client, AppServerClient::Cloud(_));
     let mut ids = RequestIdSequencer::new();
+    let is_resume = session_id.is_some();
     let (thread, policy, reviewer) = if let Some(thread_id) = session_id {
         let response = client
             .request_typed::<ThreadResumeResponse>(ClientRequest::ThreadResume {
@@ -265,6 +317,7 @@ async fn run_turn(
         let request_id = ids.next();
         let params = ThreadStartParams {
             model: model.clone(),
+            environments: environments.clone(),
             ..Default::default()
         };
         let started: ThreadStartResponse = match environment {
@@ -313,6 +366,11 @@ async fn run_turn(
                 thread_id: thread.id.clone(),
                 turn_trigger: Some("exec".into()),
                 client_user_message_id: message_id.clone(),
+                environments: if is_resume {
+                    environments.clone()
+                } else {
+                    None
+                },
                 input,
                 // Cloud exec selects its model at thread creation. Remote overrides
                 // apply to the submitted turn, including on resume.

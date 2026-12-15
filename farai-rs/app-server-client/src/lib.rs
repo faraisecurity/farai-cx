@@ -29,6 +29,7 @@ pub use farai_cloud_client::SavedEnvironment;
 mod path;
 use farai_app_server_remote_client as remote;
 mod remote_addr;
+pub mod session_environments;
 pub use cloud::CLOUD_RECOVERY_NETWORK_BLOCKED;
 pub use cloud::CloudClient;
 pub use cloud::CloudCommand;

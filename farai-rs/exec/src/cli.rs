@@ -53,6 +53,11 @@ pub struct Cli {
     )]
     pub session: Option<String>,
 
+    /// Select a cloud session execution environment by name or id. Repeatable.
+    /// Defaults to every paired environment of the session, runners first.
+    #[arg(id = "exec_env", long = "env", value_name = "NAME_OR_ID", global = true)]
+    pub env: Vec<String>,
+
     /// Error out when config.toml contains fields that are not recognized by this version of farai.
     #[arg(long = "strict-config", global = true, default_value_t = false)]
     pub strict_config: bool,

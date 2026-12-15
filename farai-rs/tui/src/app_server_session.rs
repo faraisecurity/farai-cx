@@ -3219,6 +3219,23 @@ fn permissions_selection_from_config(
         .map(permission_profile_id_from_active_profile)
 }
 
+/// Cloud execution environments selected with `--env` for this process,
+/// resolved before the TUI attached. Cloud threads are started with these;
+/// `None` means no explicit selection (server default behavior).
+static CLOUD_THREAD_ENVIRONMENTS: std::sync::OnceLock<
+    Option<Vec<farai_app_server_protocol::TurnEnvironmentParams>>,
+> = std::sync::OnceLock::new();
+
+pub fn set_cloud_thread_environments(
+    environments: Option<Vec<farai_app_server_protocol::TurnEnvironmentParams>>,
+) {
+    let _ = CLOUD_THREAD_ENVIRONMENTS.set(environments);
+}
+
+fn cloud_thread_environments() -> Option<Vec<farai_app_server_protocol::TurnEnvironmentParams>> {
+    CLOUD_THREAD_ENVIRONMENTS.get().cloned().flatten()
+}
+
 pub(crate) fn thread_start_params_from_config(
     launch: LaunchOverrides,
     config: &Config,
@@ -3278,6 +3295,7 @@ fn thread_start_params_with_reviewer(
         return ThreadStartParams {
             service_name: Some("farai_cloud".into()),
             model: launch.model,
+            environments: cloud_thread_environments(),
             ..ThreadStartParams::default()
         };
     }
