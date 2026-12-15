@@ -388,6 +388,7 @@ fn resolve_mcp_oauth_credentials_store_mode(
 }
 
 #[doc(hidden)]
+#[allow(clippy::expect_used)]
 pub async fn test_config() -> Config {
     let farai_home = tempfile::tempdir().expect("create temp dir");
     Config::load_from_base_config_with_overrides(
@@ -1387,7 +1388,7 @@ const TOKEN_BUDGET_REMINDER_MESSAGE_TEMPLATE_MAX_BYTES: usize = 2000;
 const TOKEN_BUDGET_GUIDANCE_MESSAGE_MAX_BYTES: usize = 2000;
 const AUTO_COMPACT_FALLBACK_PROMPT_MAX_BYTES: usize = 2000;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
 pub struct TokenBudgetConfig {
     pub use_history_notes_extension: bool,
     pub context_window_as_tool_output: bool,
@@ -1486,20 +1487,6 @@ impl TokenBudgetConfig {
             self.auto_compact_fallback_buffer_tokens.unwrap_or(0)
         } else {
             0
-        }
-    }
-}
-
-impl Default for TokenBudgetConfig {
-    fn default() -> Self {
-        Self {
-            use_history_notes_extension: false,
-            context_window_as_tool_output: false,
-            reminder_threshold_tokens: None,
-            reminder_message_template: None,
-            guidance_message: None,
-            auto_compact_fallback_prompt: None,
-            auto_compact_fallback_buffer_tokens: None,
         }
     }
 }

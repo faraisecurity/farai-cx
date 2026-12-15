@@ -4407,7 +4407,7 @@ pub struct RealtimeConversationListVoicesResponseEvent {
 pub enum Product {
     #[serde(alias = "CHATGPT")]
     Chatgpt,
-    #[serde(alias = "CODEX")]
+    #[serde(alias = "CODEX", alias = "codex")]
     Farai,
     #[serde(alias = "ATLAS")]
     Atlas,
