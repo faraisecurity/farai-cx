@@ -3,6 +3,13 @@
 use super::*;
 use anyhow::Context;
 use farai_app_server_client::EnvironmentSelection;
+use farai_app_server_protocol::SortDirection;
+// Imported directly rather than via `use super::*`: the lib.rs glob gates
+// these behind `local-harness`, which the public-client export strips.
+use farai_app_server_protocol::ThreadListParams;
+use farai_app_server_protocol::ThreadListResponse;
+use farai_app_server_protocol::ThreadSortKey;
+use farai_app_server_protocol::ThreadSourceKind;
 use farai_app_server_client::RemoteAppServerClient;
 use farai_app_server_client::RemoteAppServerConnectArgs;
 use farai_app_server_client::RemoteAppServerEndpoint;
@@ -188,7 +195,7 @@ pub(super) async fn run_cloud(
     .map_err(|err| anyhow::anyhow!("{err}"))?;
     let environment = match saved_environment {
         Some(id) => Some(EnvironmentSelection::Saved(id)),
-        None if turn.session_id.is_none() => {
+        None if turn.resume == RemoteResume::New => {
             cloud_backend::project_from_local_cwd(config.cwd.as_path())
                 .await
                 .map(EnvironmentSelection::Project)
@@ -199,10 +206,22 @@ pub(super) async fn run_cloud(
 }
 
 pub(super) struct PreparedTurn {
-    session_id: Option<String>,
+    resume: RemoteResume,
     input: Vec<farai_app_server_protocol::UserInput>,
     processor: Box<dyn EventProcessor>,
     bound_output: Option<farai_exec_server::BoundOutput>,
+}
+
+/// How a remote/cloud exec turn attaches to an existing thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum RemoteResume {
+    /// Start a new thread.
+    New,
+    /// Resume the thread with this UUID.
+    Id(String),
+    /// Resume the most recently updated thread, resolved through the remote
+    /// `thread/list` once connected (the remote mirror of local `--last`).
+    Last,
 }
 
 pub(super) fn prepare(
@@ -213,19 +232,27 @@ pub(super) fn prepare(
     last_message_file: Option<PathBuf>,
     json: bool,
 ) -> anyhow::Result<PreparedTurn> {
-    let (session_id, prompt) = match command {
-        None => (None, prompt),
+    let (resume, prompt) = match command {
+        None => (RemoteResume::New, prompt),
         Some(ExecCommand::Resume(args)) => {
-            anyhow::ensure!(
-                !args.last && !args.all,
-                "remote resume requires a thread UUID"
-            );
-            let id = args
-                .session_id
-                .filter(|id| Uuid::parse_str(id).is_ok())
-                .ok_or_else(|| anyhow::anyhow!("remote resume requires a thread UUID"))?;
+            let resume = if args.last {
+                // `--all` only relaxes the cwd filter of a local `--last`;
+                // remote threads live inside the harness, where that filter
+                // cannot apply, so it is a no-op here.
+                RemoteResume::Last
+            } else {
+                anyhow::ensure!(
+                    !args.all,
+                    "remote resume requires a thread UUID"
+                );
+                let id = args
+                    .session_id
+                    .filter(|id| Uuid::parse_str(id).is_ok())
+                    .ok_or_else(|| anyhow::anyhow!("remote resume requires a thread UUID"))?;
+                RemoteResume::Id(id)
+            };
             images.extend(args.images);
-            (Some(id), args.prompt.or(prompt))
+            (resume, args.prompt.or(prompt))
         }
         _ => anyhow::bail!("--remote supports exec and exec resume"),
     };
@@ -273,11 +300,66 @@ pub(super) fn prepare(
         ))
     };
     Ok(PreparedTurn {
-        session_id,
+        resume,
         input,
         processor,
         bound_output,
     })
+}
+
+/// Resolve the most recently updated remote thread through `thread/list`,
+/// mirroring the local `--last` lookup (updated-descending, non-archived,
+/// all source kinds). The cwd and model-provider filters of the local path
+/// do not translate: remote threads live inside the harness/session, whose
+/// cwd and provider are fixed, so every listed thread is resumable.
+async fn resolve_last_remote_thread(
+    client: &AppServerClient,
+    ids: &mut RequestIdSequencer,
+) -> anyhow::Result<String> {
+    let response = client
+        .request_typed::<ThreadListResponse>(ClientRequest::ThreadList {
+            request_id: ids.next(),
+            params: ThreadListParams {
+                include_attached_threads: false,
+                current_account_only: false,
+                cursor: None,
+                limit: Some(1),
+                included_thread_ids: None,
+                excluded_thread_ids: None,
+                sort_key: Some(ThreadSortKey::UpdatedAt),
+                sort_direction: Some(SortDirection::Desc),
+                model_providers: None,
+                source_kinds: Some(vec![
+                    ThreadSourceKind::Cli,
+                    ThreadSourceKind::VsCode,
+                    ThreadSourceKind::Exec,
+                    ThreadSourceKind::AppServer,
+                    ThreadSourceKind::SubAgent,
+                    ThreadSourceKind::SubAgentReview,
+                    ThreadSourceKind::SubAgentCompact,
+                    ThreadSourceKind::SubAgentThreadSpawn,
+                    ThreadSourceKind::SubAgentOther,
+                    ThreadSourceKind::Unknown,
+                ]),
+                originators: None,
+                archived: Some(false),
+                section_id: None,
+                project_id: None,
+                cwd: None,
+                use_state_db_only: false,
+                search_term: None,
+                parent_thread_id: None,
+                ancestor_thread_id: None,
+                attached_to_thread_id: None,
+            },
+        })
+        .await?;
+    response
+        .data
+        .into_iter()
+        .next()
+        .map(|thread| thread.id)
+        .ok_or_else(|| anyhow::anyhow!("remote resume --last found no threads"))
 }
 
 async fn run_turn(
@@ -289,13 +371,18 @@ async fn run_turn(
     environments: Option<Vec<farai_app_server_protocol::TurnEnvironmentParams>>,
 ) -> anyhow::Result<()> {
     let PreparedTurn {
-        session_id,
+        resume,
         input,
         mut processor,
         bound_output,
     } = turn;
     let is_cloud = matches!(client, AppServerClient::Cloud(_));
     let mut ids = RequestIdSequencer::new();
+    let session_id = match resume {
+        RemoteResume::New => None,
+        RemoteResume::Id(id) => Some(id),
+        RemoteResume::Last => Some(resolve_last_remote_thread(&client, &mut ids).await?),
+    };
     let is_resume = session_id.is_some();
     let (thread, policy, reviewer) = if let Some(thread_id) = session_id {
         let response = client
