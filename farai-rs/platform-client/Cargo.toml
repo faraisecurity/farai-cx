@@ -15,6 +15,7 @@ base64 = { workspace = true }
 farai-keyring-store = { workspace = true }
 farai-utils-absolute-path = { workspace = true }
 farai-utils-home-dir = { workspace = true }
+keyring = { workspace = true }
 reqwest = { workspace = true, features = ["json"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

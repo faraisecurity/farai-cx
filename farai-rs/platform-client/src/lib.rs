@@ -8,6 +8,8 @@
 pub mod client;
 pub mod cloud;
 pub mod config;
+pub mod credential_store;
+pub mod runner;
 pub mod credentials;
 pub mod oidc;
 
@@ -18,6 +20,8 @@ pub use client::OrgMembership;
 pub use client::PlatformClient;
 pub use cloud::CloudSessionEndpoint;
 pub use config::CloudConfig;
+pub use credential_store::PlatformCredentialStore;
+pub use credential_store::platform_credential_store;
 pub use credentials::StoredCredentials;
 pub use oidc::DeviceAuthorization;
 pub use oidc::OidcDiscovery;

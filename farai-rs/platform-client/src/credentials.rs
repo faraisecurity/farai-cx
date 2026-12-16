@@ -1,6 +1,7 @@
 //! Secret storage: the Zitadel refresh token and the platform access token
-//! live in the OS keyring, never in a plain file (ADR 0009). One JSON entry
-//! per control-api URL, service `farai-cloud`.
+//! live in the OS keyring where one exists, falling back to a mode-0600
+//! file on hosts without a secret service — see `credential_store` (ADR
+//! 0009). One JSON entry per control-api URL, service `farai-cloud`.
 
 use anyhow::Context as _;
 use farai_keyring_store::CredentialStoreError;
@@ -25,7 +26,8 @@ pub struct StoredCredentials {
 fn keyring_err(context: &str, err: CredentialStoreError) -> anyhow::Error {
     anyhow::anyhow!(
         "{context}: {}. The farai CLI stores credentials in the OS keyring; \
-         make sure a secret service is available (e.g. gnome-keyring or KWallet).",
+         make sure a secret service is available (e.g. gnome-keyring or KWallet), \
+         or set FARAI_CREDENTIALS_STORE=file to use the mode-0600 file store.",
         err.message()
     )
 }

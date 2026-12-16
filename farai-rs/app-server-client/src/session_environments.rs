@@ -98,7 +98,6 @@ pub async fn resolve_session_environments(
     client: &AppServerClient,
     available: &[EnvironmentInfo],
     requested: &[String],
-    session_id: &str,
 ) -> color_eyre::eyre::Result<SessionEnvironmentSelection> {
     let selected = select_paired_environments(available, requested)
         .map_err(|message| color_eyre::eyre::eyre!(message))?;
@@ -142,12 +141,78 @@ pub async fn resolve_session_environments(
         ));
     }
     if outcome.environments.is_empty() {
-        hints.push(format!(
-            "no usable execution environments; start one with `farai connect --session {session_id}` or create a runner"
-        ));
+        hints.push(
+            "no usable execution environments; the cloud runner starts automatically — or pair this machine with `farai runner start` and pass `--env <runner-name>`".to_string(),
+        );
     }
     outcome.hint = (!hints.is_empty()).then(|| hints.join("; "));
     Ok(outcome)
+}
+
+/// `--env` resolution order (ADR 0010): session environments match first;
+/// a requested name no session environment carries is resolved against the
+/// usable local runners (`GET /v1/runners`) and attached on demand, waiting
+/// for the runner daemon to pick the attachment up. Offline runners fail
+/// fast with a clear error. `cloud` always matches the session's cloud
+/// sandbox by name, so it never reaches this path. `available` is refreshed
+/// in place so later selection sees the new attachment.
+pub async fn attach_requested_runners(
+    platform: &farai_platform_client::client::PlatformClient,
+    session_id: &str,
+    available: &mut Vec<EnvironmentInfo>,
+    requested: &[String],
+) -> Result<(), String> {
+    for name in requested {
+        let matches_session = available
+            .iter()
+            .any(|environment| &environment.name == name || &environment.id == name);
+        if matches_session {
+            continue;
+        }
+        let runners = platform
+            .list_runners()
+            .await
+            .map_err(|error| format!("listing runners failed: {error}"))?;
+        let Some(runner) = runners
+            .iter()
+            .find(|runner| runner.runner_type == "local" && &runner.name == name)
+        else {
+            continue; // unknown names produce the standard selection error
+        };
+        if runner.status != "online" {
+            return Err(format!(
+                "runner `{name}` is offline; start it with `farai runner start` on that machine"
+            ));
+        }
+        eprintln!("attaching runner `{name}` to this workspace …");
+        platform
+            .attach_runner(session_id, &runner.id)
+            .await
+            .map_err(|error| format!("attaching runner `{name}` failed: {error}"))?;
+        // The gateway forwards the attachment to the runner daemon, which
+        // then pairs the connector — poll until it shows up (or never does).
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        loop {
+            *available = platform
+                .list_environments(session_id)
+                .await
+                .map_err(|error| format!("listing environments failed: {error}"))?;
+            let paired = available.iter().any(|environment| {
+                environment.runner_id.as_deref() == Some(runner.id.as_str())
+                    && environment.status == "paired"
+            });
+            if paired {
+                break;
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err(format!(
+                    "runner `{name}` did not pick up the attachment within 60s;                      is `farai runner start` running on that machine?"
+                ));
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

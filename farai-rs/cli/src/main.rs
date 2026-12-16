@@ -239,9 +239,13 @@ enum Subcommand {
     #[cfg(not(feature = "local-harness"))]
     Sessions(PlatformSessionsCommand),
 
-    /// Connect this machine to a cloud session as a connector environment.
+    /// Pair and run this machine as a local runner (ADR 0010).
     #[cfg(not(feature = "local-harness"))]
-    Connect(PlatformConnectCommand),
+    Runner(RunnerCommand),
+
+    /// Pair and run this machine as a local runner (ADR 0010).
+    #[cfg(feature = "local-harness")]
+    Runner(RunnerCommand),
 
     /// Manage external MCP servers for farai.
     #[cfg(feature = "local-harness")]
@@ -690,19 +694,54 @@ enum PlatformProjectsSubcommand {
 }
 
 #[derive(Debug, Parser)]
-struct PlatformConnectCommand {
-    /// Session id to connect this machine to.
-    #[arg(long = "session", value_name = "SESSION_ID")]
-    session: String,
-    /// Environment name (defaults to the hostname).
-    #[arg(long = "name", value_name = "NAME")]
-    name: Option<String>,
-    /// Skip the interactive consent prompt.
-    #[arg(long = "yes")]
-    yes: bool,
-    /// Isolate commands from this machine's network (the pre-WS7d behavior).
-    #[arg(long = "no-network")]
-    no_network: bool,
+struct RunnerCommand {
+    #[command(subcommand)]
+    action: RunnerSubcommand,
+}
+
+#[derive(Debug, clap::Subcommand)]
+enum RunnerSubcommand {
+    /// Pair this machine as a local runner with a pairing code from
+    /// Settings > Runners (ADR 0010). Independent of `farai login`.
+    Pair {
+        /// Pairing code, XXXX-XXXX.
+        #[arg(value_name = "CODE")]
+        code: String,
+        /// Control-api URL, e.g. https://api.farai.red
+        #[arg(long = "cloud-url", value_name = "URL")]
+        cloud_url: Option<String>,
+        /// Runner name (defaults to the hostname).
+        #[arg(long = "name", value_name = "NAME")]
+        name: Option<String>,
+        /// Skip the interactive consent prompt.
+        #[arg(long = "yes")]
+        yes: bool,
+    },
+    /// Keep this runner online and serve workspace attachments.
+    Start {
+        /// Directory the per-workspace directories are created under.
+        #[arg(long = "workdir", value_name = "DIR")]
+        workdir: Option<PathBuf>,
+        /// Isolate commands from this machine's network.
+        #[arg(long = "no-network")]
+        no_network: bool,
+    },
+    /// Show what this machine is paired as.
+    Status,
+    /// Revoke this runner and delete its local secret.
+    Unpair,
+    /// Internal: one attachment worker process. The runner daemon spawns one
+    /// per workspace so the connector's working directory is the per-workspace
+    /// directory even with many concurrent attachments.
+    #[clap(hide = true)]
+    AttachWorker {
+        #[arg(value_name = "ENVIRONMENT_ID")]
+        environment_id: String,
+        #[arg(value_name = "SESSION_NAME")]
+        session_name: String,
+        #[arg(long = "no-network")]
+        no_network: bool,
+    },
 }
 
 #[derive(Debug, Parser)]
@@ -747,8 +786,6 @@ enum PlatformSubcommand {
     Projects(PlatformProjectsCommand),
     /// Manage platform sessions.
     Sessions(PlatformSessionsCommand),
-    /// Connect this machine to a cloud session as a connector environment.
-    Connect(PlatformConnectCommand),
 }
 
 #[derive(Debug, Parser)]
@@ -1425,6 +1462,10 @@ async fn dispatch_cli(
                 root_config_overrides.clone(),
             );
             Box::pin(farai_exec::run_main(exec_cli, arg0_paths.clone())).await?;
+        }
+        #[cfg(feature = "local-harness")]
+        Some(Subcommand::Runner(cmd)) => {
+            dispatch_runner(cmd, arg0_paths).await?;
         }
         #[cfg(feature = "local-harness")]
         Some(Subcommand::Mcp(mut mcp_cli)) => {
@@ -2143,10 +2184,6 @@ async fn dispatch_cli(
             PlatformSubcommand::Sessions(cmd) => {
                 dispatch_platform_sessions(cmd).await?;
             }
-            PlatformSubcommand::Connect(cmd) => {
-                farai_cli::connect::platform_connect(&cmd.session, cmd.name, cmd.yes, cmd.no_network, arg0_paths)
-                    .await?;
-            }
         },
         #[cfg(not(feature = "local-harness"))]
         Some(Subcommand::Login(cmd)) => {
@@ -2169,13 +2206,40 @@ async fn dispatch_cli(
             dispatch_platform_sessions(cmd).await?;
         }
         #[cfg(not(feature = "local-harness"))]
-        Some(Subcommand::Connect(cmd)) => {
-            farai_cli::connect::platform_connect(&cmd.session, cmd.name, cmd.yes, cmd.no_network, arg0_paths)
-                .await?;
+        Some(Subcommand::Runner(cmd)) => {
+            dispatch_runner(cmd, arg0_paths).await?;
         }
     }
 
     Ok(None)
+}
+
+async fn dispatch_runner(
+    cmd: RunnerCommand,
+    arg0_paths: farai_arg0::Arg0DispatchPaths,
+) -> anyhow::Result<()> {
+    match cmd.action {
+        RunnerSubcommand::Pair {
+            code,
+            cloud_url,
+            name,
+            yes,
+        } => farai_cli::runner_cmds::runner_pair(&code, cloud_url, name, yes).await,
+        RunnerSubcommand::Start {
+            workdir,
+            no_network,
+        } => farai_cli::runner_cmds::runner_start(workdir, no_network).await,
+        RunnerSubcommand::Status => farai_cli::runner_cmds::runner_status().await,
+        RunnerSubcommand::Unpair => farai_cli::runner_cmds::runner_unpair().await,
+        RunnerSubcommand::AttachWorker {
+            environment_id,
+            session_name,
+            no_network,
+        } => {
+            farai_cli::runner_cmds::runner_attach_worker(&environment_id, &session_name, no_network, arg0_paths)
+                .await
+        }
+    }
 }
 
 async fn dispatch_platform_projects(cmd: PlatformProjectsCommand) -> anyhow::Result<()> {
@@ -2627,6 +2691,8 @@ fn unsupported_subcommand_name_for_strict_config(
         #[cfg(feature = "local-harness")]
         Some(Subcommand::RemoteControl(remote_control)) => Some(remote_control.subcommand_name()),
         #[cfg(feature = "local-harness")]
+        Some(Subcommand::Runner(_)) => Some("runner"),
+        #[cfg(feature = "local-harness")]
         Some(Subcommand::Mcp(_)) => Some("mcp"),
         #[cfg(feature = "local-harness")]
         Some(Subcommand::MigrateRollouts(_)) => Some("migrate-rollouts"),
@@ -2648,7 +2714,7 @@ fn unsupported_subcommand_name_for_strict_config(
             | Subcommand::Whoami
             | Subcommand::Projects(_)
             | Subcommand::Sessions(_)
-            | Subcommand::Connect(_),
+            | Subcommand::Runner(_),
         ) => None,
         #[cfg(feature = "local-harness")]
         Some(Subcommand::Logout(_)) => Some("logout"),
@@ -2762,7 +2828,7 @@ async fn resolve_cloud_tui_endpoint(
     requested_envs: &[String],
 ) -> anyhow::Result<farai_tui::RemoteAppServerEndpoint> {
     let resolved = farai_platform_client::cloud::resolve_cloud_session(
-        &farai_keyring_store::DefaultKeyringStore,
+        &farai_platform_client::credential_store::platform_credential_store()?,
         session.as_deref(),
     )
     .await?;
@@ -2772,7 +2838,15 @@ async fn resolve_cloud_tui_endpoint(
         wake_on_connect: true,
     };
     let session_id = resolved.endpoint.session_id.clone();
-    let available = resolved.client.list_environments(&session_id).await?;
+    let mut available = resolved.client.list_environments(&session_id).await?;
+    farai_app_server_client::session_environments::attach_requested_runners(
+        &resolved.client,
+        &session_id,
+        &mut available,
+        requested_envs,
+    )
+    .await
+    .map_err(|message| anyhow::anyhow!(message))?;
     let probe = farai_app_server_client::RemoteAppServerClient::connect(
         farai_app_server_client::RemoteAppServerConnectArgs {
             required_human_approval: false,
@@ -2795,7 +2869,6 @@ async fn resolve_cloud_tui_endpoint(
         &probe,
         &available,
         requested_envs,
-        &session_id,
     )
     .await
     .map_err(|error| anyhow::anyhow!("{error}"))?;

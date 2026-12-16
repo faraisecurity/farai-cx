@@ -1,8 +1,7 @@
-//! `farai connect`: attach this machine to a cloud session as a connector
-//! environment. The session's agent may then run commands here as the
-//! current OS user — the user consents explicitly before anything connects.
+//! Connector pairing runtime shared by the runner daemon (ADR 0010): one
+//! pairing scoped to a workspace directory, with writes limited to that
+//! tree, optional network isolation, and every command printed and logged.
 
-use std::io::IsTerminal as _;
 use std::io::Write as _;
 use std::sync::Arc;
 
@@ -15,92 +14,32 @@ use farai_exec_server::platform_bearer_auth_provider;
 use farai_exec_server::run_remote_environment_until_shutdown;
 use farai_http_client::HttpClientFactory;
 use farai_http_client::OutboundProxyPolicy;
-use farai_keyring_store::DefaultKeyringStore;
-use farai_platform_client::client::PlatformClient;
-use farai_platform_client::client::fetch_auth_config;
-use farai_platform_client::cloud::ensure_fresh_platform_token;
-use farai_platform_client::cloud::http_client;
 
-/// Runs the connector in the foreground until Ctrl-C, printing and logging
-/// every command the cloud agent asks this machine to run.
-pub async fn platform_connect(
-    session_id: &str,
-    name: Option<String>,
-    yes: bool,
-    no_network: bool,
-    arg0_paths: farai_arg0::Arg0DispatchPaths,
+/// Everything one connector pairing needs: the registration bearer, the
+/// write-scoped working directory and the local network policy. Shared by
+/// `farai connect` (legacy raw connectors) and the runner daemon's
+/// per-workspace attachments (ADR 0010) — the limits are enforced locally
+/// in exactly the same way for both.
+pub struct ConnectorParams {
+    pub gateway_url: String,
+    pub environment_id: String,
+    pub environment_token: String,
+    pub name: String,
+    /// Writes are limited to this directory tree; reads are unconstrained.
+    pub workdir: std::path::PathBuf,
+    pub no_network: bool,
+    pub arg0_paths: farai_arg0::Arg0DispatchPaths,
+}
+
+/// Run one connector pairing until the shutdown future resolves or the
+/// pairing itself ends. Prints and logs every command the cloud agent runs
+/// here, exactly as `farai connect` always has.
+pub async fn run_connector(
+    params: ConnectorParams,
+    shutdown: impl std::future::Future<Output = ()> + Send,
 ) -> anyhow::Result<()> {
-    let network_policy = connector_network_policy(no_network);
-    let fresh = ensure_fresh_platform_token(&DefaultKeyringStore).await?;
-    let http = http_client();
-    let auth_config = fetch_auth_config(&http, &fresh.config.api_url).await?;
-    let client = PlatformClient::new(http, &fresh.config.api_url, &fresh.access_token);
-
-    let session = client
-        .get_session(session_id)
-        .await
-        .with_context(|| format!("cannot see session {session_id}"))?;
-    let me = client.me().await?;
-    let hostname = std::env::var("HOSTNAME")
-        .ok()
-        .filter(|h| !h.is_empty())
-        .or_else(|| std::env::var("COMPUTERNAME").ok())
-        .unwrap_or_else(|| "local machine".to_string());
-    let name = name.unwrap_or_else(|| hostname.clone());
-    let cwd = std::env::current_dir().context("current directory")?;
-
-    if !yes {
-        if !std::io::stdin().is_terminal() {
-            anyhow::bail!(
-                "connecting lets the cloud session run commands on this machine; \
-                 pass --yes to consent non-interactively"
-            );
-        }
-        eprintln!();
-        eprintln!("You are about to connect this machine to a cloud session:");
-        eprintln!("  org:         {}", me.org_id);
-        eprintln!("  project:     {}", session.project_id);
-        eprintln!("  session:     {session_id}");
-        eprintln!("  environment: {name}");
-        eprintln!();
-        if no_network {
-            eprintln!(
-                "The cloud agent will run commands on this machine as your OS user, \
-                 inside the local sandbox: commands can read files on this machine, \
-                 can only write inside {}, and have no network access. Every command \
-                 is printed here and logged. Ctrl-C disconnects.",
-                cwd.display()
-            );
-        } else {
-            eprintln!(
-                "The cloud agent will run commands on this machine as your OS user, \
-                 inside the local sandbox: commands can read files on this machine, \
-                 can only write inside {}, and can use this machine's network \
-                 (including VPN-only hosts) — pass --no-network to block network \
-                 access. Every command is printed here and logged. Ctrl-C disconnects.",
-                cwd.display()
-            );
-        }
-        eprint!("type \"yes\" to continue: ");
-        std::io::stderr().flush().ok();
-        let mut line = String::new();
-        std::io::stdin()
-            .read_line(&mut line)
-            .context("reading consent")?;
-        if line.trim() != "yes" {
-            anyhow::bail!("not consented; nothing connected");
-        }
-    }
-
-    let created = client
-        .create_connector_environment(session_id, &name)
-        .await?;
-    let environment_id = created.environment.id.clone();
-    println!(
-        "connecting environment {environment_id} ({name}) to session {session_id} as user {}; cwd {}",
-        std::env::var("USER").unwrap_or_else(|_| "unknown".to_string()),
-        cwd.display(),
-    );
+    let network_policy = connector_network_policy(params.no_network);
+    let environment_id = params.environment_id.clone();
 
     // Every inbound exec request is printed and appended to a per-environment
     // log under $FARAI_HOME/connector-logs/.
@@ -124,48 +63,40 @@ pub async fn platform_connect(
         }
     }));
 
-    let self_exe = arg0_paths
+    let self_exe = params
+        .arg0_paths
         .farai_self_exe
         .clone()
         .ok_or_else(|| anyhow::anyhow!("farai executable path is not configured"))?;
     let runtime_paths =
-        ExecServerRuntimeOptions::new(self_exe, arg0_paths.farai_linux_sandbox_exe.clone())
+        ExecServerRuntimeOptions::new(self_exe, params.arg0_paths.farai_linux_sandbox_exe.clone())
             .map_err(anyhow::Error::new)?
             .with_exec_observer(observer)
             .with_local_permission_override(Some(
                 farai_exec_server::LocalPermissionOverride::Scoped {
-                    cwd: farai_utils_absolute_path::AbsolutePathBuf::from_absolute_path(&cwd)
-                        .context("connector cwd is not absolute")?,
+                    cwd: farai_utils_absolute_path::AbsolutePathBuf::from_absolute_path(
+                        &params.workdir,
+                    )
+                    .context("connector workdir is not absolute")?,
                     network: network_policy,
                 },
             ));
 
-    let auth = platform_bearer_auth_provider(created.environment_token.clone())
+    let auth = platform_bearer_auth_provider(params.environment_token.clone())
         .map_err(anyhow::Error::new)?;
     let mut remote_config = RemoteEnvironmentConfig::new_with_transport(
-        auth_config.gateway_url.trim_end_matches('/').to_string(),
-        environment_id.clone(),
+        params.gateway_url.clone(),
+        params.environment_id.clone(),
         RemoteEnvironmentTransport::Direct,
         auth,
         HttpClientFactory::new(OutboundProxyPolicy::ReqwestDefault),
     )
     .map_err(anyhow::Error::new)?;
-    remote_config.name = name.clone();
+    remote_config.name = params.name.clone();
 
-    let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
-    tokio::spawn(async move {
-        if tokio::signal::ctrl_c().await.is_ok() {
-            let _ = shutdown_tx.send(());
-        }
-    });
-    let shutdown = async move {
-        let _ = shutdown_rx.await;
-    };
-    let result = run_remote_environment_until_shutdown(remote_config, runtime_paths, shutdown)
+    run_remote_environment_until_shutdown(remote_config, runtime_paths, shutdown)
         .await
-        .map_err(anyhow::Error::new);
-    println!("disconnected");
-    result
+        .map_err(anyhow::Error::new)
 }
 
 /// Maps the `--no-network` flag onto the executor-local network policy:

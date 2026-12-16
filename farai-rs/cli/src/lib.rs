@@ -1,5 +1,6 @@
 pub mod connect;
 pub mod platform_cmds;
+pub mod runner_cmds;
 
 #[cfg(feature = "local-harness")]
 pub mod cloud_config;

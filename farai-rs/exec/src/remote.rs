@@ -113,8 +113,13 @@ async fn resolve_execution_environments(
 
     let selection = match cloud {
         Some((platform, session_id)) => {
-            let available = platform.list_environments(session_id).await?;
-            resolve_session_environments(client, &available, requested, session_id).await.map_err(|error| anyhow::anyhow!("{error}"))?
+            let mut available = platform.list_environments(session_id).await?;
+            farai_app_server_client::session_environments::attach_requested_runners(
+                platform, session_id, &mut available, requested,
+            )
+            .await
+            .map_err(|message| anyhow::anyhow!(message))?;
+            resolve_session_environments(client, &available, requested).await.map_err(|error| anyhow::anyhow!("{error}"))?
         }
         None if !requested.is_empty() => {
             let bare: Vec<EnvironmentInfo> = requested
@@ -124,9 +129,10 @@ async fn resolve_execution_environments(
                     name: id.clone(),
                     kind: String::new(),
                     status: "paired".to_string(),
+                    runner_id: None,
                 })
                 .collect();
-            resolve_session_environments(client, &bare, requested, /*session_id*/ "").await.map_err(|error| anyhow::anyhow!("{error}"))?
+            resolve_session_environments(client, &bare, requested).await.map_err(|error| anyhow::anyhow!("{error}"))?
         }
         None => return Ok(None),
     };

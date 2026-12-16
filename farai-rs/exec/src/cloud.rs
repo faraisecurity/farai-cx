@@ -3,7 +3,6 @@
 //! local-harness builds `--session` opts in explicitly.
 
 use farai_app_server_client::RemoteAppServerEndpoint;
-use farai_keyring_store::DefaultKeyringStore;
 use farai_platform_client::client::PlatformClient;
 use farai_platform_client::cloud::resolve_cloud_session;
 
@@ -15,7 +14,11 @@ pub struct CloudExecTarget {
 }
 
 pub async fn cloud_session_target(session: Option<String>) -> anyhow::Result<CloudExecTarget> {
-    let resolved = resolve_cloud_session(&DefaultKeyringStore, session.as_deref()).await?;
+    let resolved = resolve_cloud_session(
+        &farai_platform_client::credential_store::platform_credential_store()?,
+        session.as_deref(),
+    )
+    .await?;
     Ok(CloudExecTarget {
         endpoint: RemoteAppServerEndpoint::WebSocket {
             websocket_url: resolved.endpoint.websocket_url,

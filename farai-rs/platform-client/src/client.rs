@@ -120,7 +120,8 @@ pub struct ProjectInfo {
 pub struct ConnectorEnvironment {
     #[serde(flatten)]
     pub environment: EnvironmentInfo,
-    pub environment_token: String,
+    #[serde(default)]
+    pub environment_token: Option<String>,
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -129,6 +130,8 @@ pub struct EnvironmentInfo {
     pub name: String,
     pub kind: String,
     pub status: String,
+    #[serde(default)]
+    pub runner_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -136,6 +139,8 @@ pub struct SessionInfo {
     pub id: String,
     pub project_id: String,
     pub status: String,
+    #[serde(default)]
+    pub name: String,
     #[serde(default)]
     pub origin: String,
     #[serde(default)]
@@ -156,6 +161,25 @@ struct AttestProjectBody<'a> {
 struct CreateSessionBody<'a> {
     project_id: &'a str,
     origin: &'a str,
+}
+
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct RunnerListEntry {
+    pub id: String,
+    #[serde(rename = "type")]
+    pub runner_type: String,
+    pub name: String,
+    #[serde(default)]
+    pub scope: Option<String>,
+    pub status: String,
+    #[serde(default)]
+    pub last_seen_at: Option<String>,
+    #[serde(default)]
+    pub os: Option<String>,
+    #[serde(default)]
+    pub arch: Option<String>,
+    #[serde(default)]
+    pub owner_user_id: Option<String>,
 }
 
 /// Bearer-authenticated control-api client.
@@ -315,6 +339,34 @@ impl PlatformClient {
             .send()
             .await?;
         self.decode(response, "get session").await
+    }
+
+    /// `GET /v1/runners`: the cloud entry first, then the usable local
+    /// runners (ADR 0010).
+    pub async fn list_runners(&self) -> anyhow::Result<Vec<RunnerListEntry>> {
+        let response = self
+            .http
+            .get(self.url("/v1/runners"))
+            .bearer_auth(&self.token)
+            .send()
+            .await?;
+        self.decode(response, "list runners").await
+    }
+
+    /// Attach a local runner to a session (ADR 0010). Idempotent.
+    pub async fn attach_runner(
+        &self,
+        session_id: &str,
+        runner_id: &str,
+    ) -> anyhow::Result<EnvironmentInfo> {
+        let response = self
+            .http
+            .post(self.url(&format!("/v1/sessions/{session_id}/environments")))
+            .bearer_auth(&self.token)
+            .json(&serde_json::json!({ "runner_id": runner_id }))
+            .send()
+            .await?;
+        self.decode(response, "attach runner").await
     }
 
     pub async fn stop_session(&self, id: &str) -> anyhow::Result<()> {

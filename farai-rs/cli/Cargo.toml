@@ -55,20 +55,22 @@ farai-utils-path = { workspace = true }
 farai-utils-path-uri = { workspace = true, optional = true }
 farai-utils-redacted-string = { workspace = true, optional = true }
 farai-websocket-auth = { workspace = true, optional = true }
+farai-websocket-client = { workspace = true }
 crossterm = { workspace = true, features = ["event-stream"], optional = true }
-futures = { workspace = true, optional = true }
+futures = { workspace = true }
 http = { workspace = true, optional = true }
 libc = { workspace = true, optional = true }
 os_info = { workspace = true, optional = true }
 owo-colors = { workspace = true }
 regex-lite = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"], optional = true }
-serde_json = { workspace = true, optional = true }
+serde_json = { workspace = true }
 sqlx = { workspace = true, optional = true }
 supports-color = { workspace = true, optional = true }
 sys-locale = { workspace = true, optional = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-tungstenite = { workspace = true }
 toml = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 tracing-appender = { workspace = true, optional = true }
@@ -89,7 +91,6 @@ predicates = { workspace = true }
 pretty_assertions = { workspace = true }
 sha2 = { workspace = true }
 tar = { workspace = true }
-tokio-tungstenite = { workspace = true }
 vt100 = { workspace = true }
 wiremock = { workspace = true }
 zstd = { workspace = true }

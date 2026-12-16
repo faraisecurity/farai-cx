@@ -4,8 +4,9 @@
 //! `farai platform <command>` so they do not collide with the local login.
 
 use anyhow::Context as _;
-use farai_keyring_store::DefaultKeyringStore;
 use farai_platform_client::client::PlatformClient;
+use farai_platform_client::credential_store::PlatformCredentialStore;
+use farai_platform_client::credential_store::platform_credential_store;
 use farai_platform_client::cloud::LoginOutcome;
 use farai_platform_client::cloud::ensure_fresh_platform_token;
 use farai_platform_client::cloud::perform_login;
@@ -14,8 +15,8 @@ use farai_platform_client::config::load_cloud_config;
 use farai_platform_client::config::save_cloud_config;
 use std::io::IsTerminal as _;
 
-fn store() -> DefaultKeyringStore {
-    DefaultKeyringStore
+fn store() -> anyhow::Result<PlatformCredentialStore> {
+    platform_credential_store()
 }
 
 fn keyring_unavailable_hint(err: &anyhow::Error) -> anyhow::Error {
@@ -41,7 +42,7 @@ fn resolve_api_url(cloud_url: Option<&str>) -> anyhow::Result<String> {
 pub async fn platform_login(cloud_url: Option<String>, org: Option<String>) -> anyhow::Result<()> {
     let api_url = resolve_api_url(cloud_url.as_deref())?;
     eprintln!("logging in to {api_url} …");
-    let outcome = perform_login(&store(), &api_url, org.as_deref(), |authorization| {
+    let outcome = perform_login(&store()?, &api_url, org.as_deref(), |authorization| {
         eprintln!();
         eprintln!("open this URL in your browser to approve the login:");
         match &authorization.verification_uri_complete {
@@ -73,13 +74,13 @@ pub async fn platform_login(cloud_url: Option<String>, org: Option<String>) -> a
 }
 
 pub async fn platform_logout() -> anyhow::Result<()> {
-    perform_logout(&store()).await?;
+    perform_logout(&store()?).await?;
     println!("logged out");
     Ok(())
 }
 
 async fn platform_client() -> anyhow::Result<PlatformClient> {
-    let fresh = ensure_fresh_platform_token(&store()).await?;
+    let fresh = ensure_fresh_platform_token(&store()?).await?;
     Ok(PlatformClient::new(
         farai_platform_client::cloud::http_client(),
         &fresh.config.api_url,

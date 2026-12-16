@@ -8,6 +8,7 @@ fn environment(id: &str, name: &str, kind: &str, status: &str) -> EnvironmentInf
         name: name.to_string(),
         kind: kind.to_string(),
         status: status.to_string(),
+        runner_id: None,
     }
 }
 
