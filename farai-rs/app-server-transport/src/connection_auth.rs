@@ -1,9 +1,9 @@
 //! Binds a transport connection to the authentication owner that established it.
 //! Owner revisions invalidate queued work even before transport closure is delivered.
 
-use farai_protocol::auth::AuthChangeState;
 #[cfg(feature = "remote-control")]
 use farai_login::AuthManager;
+use farai_protocol::auth::AuthChangeState;
 #[cfg(feature = "remote-control")]
 use std::io;
 use tokio::sync::watch;

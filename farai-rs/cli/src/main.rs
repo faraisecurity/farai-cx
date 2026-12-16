@@ -2236,8 +2236,13 @@ async fn dispatch_runner(
             session_name,
             no_network,
         } => {
-            farai_cli::runner_cmds::runner_attach_worker(&environment_id, &session_name, no_network, arg0_paths)
-                .await
+            farai_cli::runner_cmds::runner_attach_worker(
+                &environment_id,
+                &session_name,
+                no_network,
+                arg0_paths,
+            )
+            .await
         }
     }
 }
@@ -2928,7 +2933,9 @@ async fn run_interactive_tui(
             let cloud_is_default =
                 cfg!(not(feature = "local-harness")) && !interactive.cloud.enabled;
             if interactive.session.is_some() || cloud_is_default {
-                match resolve_cloud_tui_endpoint(interactive.session.clone(), &interactive.env).await {
+                match resolve_cloud_tui_endpoint(interactive.session.clone(), &interactive.env)
+                    .await
+                {
                     Ok(endpoint) => Some(endpoint),
                     Err(err) => {
                         return Ok(AppExitInfo::fatal(format!("{err:#}")));
@@ -2978,38 +2985,40 @@ where
                 Ok(exit_info) => return Ok(exit_info),
                 Err(err) => err,
             };
-        #[cfg(feature = "local-harness")]
-        let Some(startup_error) = local_state_db::startup_error(&err) else {
-            return Err(err);
-        };
-        #[cfg(feature = "local-harness")]
-        if local_state_db::is_locked(startup_error.detail()) {
-            local_state_db::print_locked_guidance(startup_error);
-            return Ok(AppExitInfo::fatal(startup_error.to_string()));
-        }
-        #[cfg(feature = "local-harness")]
-        if !local_state_db::is_auto_backup_recoverable(startup_error) {
-            local_state_db::print_diagnostic_guidance(startup_error);
-            return Ok(AppExitInfo::fatal(startup_error.to_string()));
-        }
-        #[cfg(feature = "local-harness")]
-        if !attempted_backups.insert(startup_error.database_path().to_path_buf()) {
-            local_state_db::print_diagnostic_guidance(startup_error);
-            return Ok(AppExitInfo::fatal(startup_error.to_string()));
-        }
-
-        #[cfg(feature = "local-harness")]
-        local_state_db::print_auto_backup_start(startup_error);
-        #[cfg(feature = "local-harness")]
-        match local_state_db::backup_files_for_fresh_start(startup_error).await {
-            Ok(backups) => local_state_db::confirm_fresh_start_rebuild(startup_error, &backups)?,
-            Err(backup_err) => {
-                local_state_db::print_diagnostic_guidance(startup_error);
-                return Ok(AppExitInfo::fatal(format!(
-                    "failed to move damaged farai local database files into a backup folder automatically: {backup_err}"
-                )));
+            #[cfg(feature = "local-harness")]
+            let Some(startup_error) = local_state_db::startup_error(&err) else {
+                return Err(err);
+            };
+            #[cfg(feature = "local-harness")]
+            if local_state_db::is_locked(startup_error.detail()) {
+                local_state_db::print_locked_guidance(startup_error);
+                return Ok(AppExitInfo::fatal(startup_error.to_string()));
             }
-        }
+            #[cfg(feature = "local-harness")]
+            if !local_state_db::is_auto_backup_recoverable(startup_error) {
+                local_state_db::print_diagnostic_guidance(startup_error);
+                return Ok(AppExitInfo::fatal(startup_error.to_string()));
+            }
+            #[cfg(feature = "local-harness")]
+            if !attempted_backups.insert(startup_error.database_path().to_path_buf()) {
+                local_state_db::print_diagnostic_guidance(startup_error);
+                return Ok(AppExitInfo::fatal(startup_error.to_string()));
+            }
+
+            #[cfg(feature = "local-harness")]
+            local_state_db::print_auto_backup_start(startup_error);
+            #[cfg(feature = "local-harness")]
+            match local_state_db::backup_files_for_fresh_start(startup_error).await {
+                Ok(backups) => {
+                    local_state_db::confirm_fresh_start_rebuild(startup_error, &backups)?
+                }
+                Err(backup_err) => {
+                    local_state_db::print_diagnostic_guidance(startup_error);
+                    return Ok(AppExitInfo::fatal(format!(
+                        "failed to move damaged farai local database files into a backup folder automatically: {backup_err}"
+                    )));
+                }
+            }
         }
     }
 }

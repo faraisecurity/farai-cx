@@ -3,9 +3,9 @@
 //! Lightweight validation runs before acquiring the terminal. Once the draft is visible, slow
 //! configuration and app-server initialization remain responsive to safe local editing.
 
+use super::*;
 #[cfg(feature = "local-harness")]
 use farai_login::AuthConfigExt as _;
-use super::*;
 
 // These targets log raw upgrade headers, signaling data, messages, or reversible frame hex.
 // Filter before *all* TUI log sinks: marking individual headers sensitive cannot redact bytes.
@@ -1020,7 +1020,6 @@ pub(super) async fn run_main_inner(
     } else {
         (None, None)
     };
-
 
     if cli.oss && model_provider_override.is_some() {
         // We're in the oss section, so provider_id should be Some

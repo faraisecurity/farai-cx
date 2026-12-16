@@ -367,7 +367,10 @@ pub(crate) fn connector_scoped_context(
 ) -> farai_file_system::FileSystemSandboxContext {
     let cwd_uri = PathUri::from_abs_path(cwd);
     let profile = farai_protocol::models::PermissionProfile::workspace_write_with_path_uris(
-        &[], network, false, false,
+        &[],
+        network,
+        false,
+        false,
     )
     .materialize_project_roots_with_path_uris(std::slice::from_ref(&cwd_uri));
     farai_file_system::FileSystemSandboxContext::from_permission_profile(profile, cwd_uri)

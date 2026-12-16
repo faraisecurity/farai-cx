@@ -74,9 +74,7 @@ impl App {
         let source_cwd = &transition.source_cwd;
         let checkout = &transition.checkout;
         let mode = transition.mode;
-        if self.reconnect.offline
-            || (mode == crate::app_event::ManagedWorktreeMode::Fork
-                && false)
+        if self.reconnect.offline || (mode == crate::app_event::ManagedWorktreeMode::Fork && false)
         {
             self.chat_widget.add_error_message(format!(
                 "Cannot continue into the new worktree while the session is offline or blocked by a policy warning. An unused checkout was created at {}; remove it with `git worktree remove <checkout-path>` from the source repository.",

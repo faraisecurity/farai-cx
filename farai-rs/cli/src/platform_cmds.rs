@@ -5,14 +5,14 @@
 
 use anyhow::Context as _;
 use farai_platform_client::client::PlatformClient;
-use farai_platform_client::credential_store::PlatformCredentialStore;
-use farai_platform_client::credential_store::platform_credential_store;
 use farai_platform_client::cloud::LoginOutcome;
 use farai_platform_client::cloud::ensure_fresh_platform_token;
 use farai_platform_client::cloud::perform_login;
 use farai_platform_client::cloud::perform_logout;
 use farai_platform_client::config::load_cloud_config;
 use farai_platform_client::config::save_cloud_config;
+use farai_platform_client::credential_store::PlatformCredentialStore;
+use farai_platform_client::credential_store::platform_credential_store;
 use std::io::IsTerminal as _;
 
 fn store() -> anyhow::Result<PlatformCredentialStore> {

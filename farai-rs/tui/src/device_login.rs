@@ -57,7 +57,6 @@ fn has_http_handler() -> bool {
     result == S_FALSE && chars > 1
 }
 
-
 async fn should_use_device_auth(
     supports_device_auth: bool,
     prefer_device: impl Future<Output = bool>,

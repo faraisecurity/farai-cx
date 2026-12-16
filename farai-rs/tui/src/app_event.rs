@@ -1187,8 +1187,6 @@ pub(crate) enum AppEvent {
         generation: ConnectorScopeGeneration,
     },
 
-
-
     /// Fetch lifecycle hook inventory for the current thread or working directory.
     FetchHooksList {
         target: crate::hooks_rpc::HooksListTarget,

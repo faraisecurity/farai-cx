@@ -1,16 +1,16 @@
 //! Discovers local side chats from their own rollouts and reads titles and prompts from child history.
 
 use super::*;
+#[cfg(feature = "local-harness")]
+use crate::SIDE_BOUNDARY_TITLE;
+#[cfg(feature = "local-harness")]
+use crate::SideConversationPolicy;
 use crate::chatwidget::ChatWidget;
 use farai_app_server_protocol::SortDirection;
 use farai_app_server_protocol::ThreadItemPayload;
 use farai_app_server_protocol::ThreadItemsListResponse;
 #[cfg(feature = "local-harness")]
 use farai_context_fragments::ContextualUserFragment;
-#[cfg(feature = "local-harness")]
-use crate::SIDE_BOUNDARY_TITLE;
-#[cfg(feature = "local-harness")]
-use crate::SideConversationPolicy;
 #[cfg(feature = "local-harness")]
 use farai_protocol::models::ContentItem;
 #[cfg(feature = "local-harness")]

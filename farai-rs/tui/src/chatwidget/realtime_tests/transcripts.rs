@@ -419,7 +419,6 @@ async fn direct_reset_preserves_both_partial_speakers_for_replay() {
     assert_eq!(rendered.matches("First answer").count(), 1);
 }
 
-
 #[tokio::test]
 async fn transcript_completion_waits_for_normal_agent_stream_consolidation() {
     let (mut chat, _sender, mut events, _ops) = make_chatwidget_manual_with_sender().await;

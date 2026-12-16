@@ -1,4 +1,3 @@
-
 /// Effective network restrictions delivered with an MCP call, without proxy endpoints or credentials.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]

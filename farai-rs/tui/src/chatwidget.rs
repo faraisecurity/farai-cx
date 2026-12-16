@@ -1039,8 +1039,6 @@ impl ChatWidget {
         }
     }
 
-
-
     pub(crate) fn open_app_link_view(&mut self, params: crate::bottom_pane::AppLinkViewParams) {
         let view = crate::bottom_pane::AppLinkView::new_with_keymap(
             params,
@@ -1076,7 +1074,6 @@ impl ChatWidget {
             self.request_redraw();
         }
     }
-
 
     pub(crate) fn open_feature_enable_prompt(&mut self, feature: Feature) {
         let (label, name) = match feature {

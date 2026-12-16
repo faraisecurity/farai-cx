@@ -6,6 +6,8 @@
 pub(crate) use self::agents_overview::PendingWorktree;
 pub(crate) use self::conversation_workspace::DraftCommandCenter;
 use crate::AppServerTarget;
+#[cfg(not(feature = "local-harness"))]
+pub(crate) use crate::StateDbHandleShim as StateDbHandle;
 use crate::app_backtrack::BacktrackState;
 use crate::app_command::AppCommand;
 use crate::app_event::AppEvent;
@@ -168,8 +170,6 @@ use farai_protocol::openai_models::ModelUpgrade;
 use farai_protocol::openai_models::ReasoningEffort as ReasoningEffortConfig;
 #[cfg(feature = "local-harness")]
 use farai_rollout::StateDbHandle;
-#[cfg(not(feature = "local-harness"))]
-pub(crate) use crate::StateDbHandleShim as StateDbHandle;
 use farai_utils_absolute_path::AbsolutePathBuf;
 use farai_utils_approval_presets::builtin_permission_profile_for_active_permission_profile;
 use ratatui::layout::Rect;

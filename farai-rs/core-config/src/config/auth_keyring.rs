@@ -3,12 +3,12 @@ use super::ConfigTomlLoadResult;
 use super::ManagedFeatures;
 use super::configured_chatgpt_base_url;
 use super::resolve_bootstrap_auth_route_config;
+use farai_config::auth_config::AuthConfig;
 use farai_config::types::AuthKeyringBackendKind;
 use farai_features::Feature;
 use farai_features::FeatureConfigSource;
 use farai_features::FeatureOverrides;
 use farai_features::Features;
-use farai_config::auth_config::AuthConfig;
 use farai_model_provider_info::ChatgptBaseUrl;
 use std::path::Path;
 

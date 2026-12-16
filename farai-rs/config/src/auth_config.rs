@@ -82,7 +82,6 @@ impl AuthRouteConfig {
     }
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AuthConfig {
     pub farai_home: PathBuf,
@@ -97,38 +96,38 @@ pub struct AuthConfig {
 
 impl AuthConfig {
     pub fn is_login_method_allowed(&self, method: ForcedLoginMethod) -> bool {
-            self.managed_auth_policy.allows_login_method(
-                method,
-                self.forced_login_method,
-                self.forced_chatgpt_workspace_id.as_deref(),
-            )
-        }
+        self.managed_auth_policy.allows_login_method(
+            method,
+            self.forced_login_method,
+            self.forced_chatgpt_workspace_id.as_deref(),
+        )
+    }
 
     pub fn effective_chatgpt_workspaces(&self) -> Option<Vec<String>> {
-            self.managed_auth_policy
-                .effective_chatgpt_workspaces(self.forced_chatgpt_workspace_id.as_deref())
-        }
+        self.managed_auth_policy
+            .effective_chatgpt_workspaces(self.forced_chatgpt_workspace_id.as_deref())
+    }
 
     pub fn validate(&self) -> std::io::Result<()> {
-            if self.is_login_method_allowed(ForcedLoginMethod::Api)
-                || self.is_login_method_allowed(ForcedLoginMethod::Chatgpt)
-            {
-                Ok(())
-            } else {
-                Err(std::io::Error::new(
-                    std::io::ErrorKind::PermissionDenied,
-                    "authentication requirements do not permit any usable login method",
-                ))
-            }
+        if self.is_login_method_allowed(ForcedLoginMethod::Api)
+            || self.is_login_method_allowed(ForcedLoginMethod::Chatgpt)
+        {
+            Ok(())
+        } else {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "authentication requirements do not permit any usable login method",
+            ))
         }
+    }
 
     #[doc(hidden)]
     pub fn allowed_login_methods(&self) -> Vec<ForcedLoginMethod> {
-            self.managed_auth_policy.allowed_login_methods(
-                self.forced_login_method,
-                self.forced_chatgpt_workspace_id.as_deref(),
-            )
-        }
+        self.managed_auth_policy.allowed_login_methods(
+            self.forced_login_method,
+            self.forced_chatgpt_workspace_id.as_deref(),
+        )
+    }
 }
 
 pub trait AuthManagerConfig {

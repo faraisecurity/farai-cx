@@ -32,6 +32,7 @@ pub use app::ExitReason;
 pub use app::ResumableThread;
 use app_server_session::AppServerSession;
 use app_server_session::ThreadParamsMode;
+pub use app_server_session::set_cloud_thread_environments;
 use color_eyre::eyre::WrapErr;
 use crossterm::SynchronizedUpdate;
 use cwd_prompt::CwdPromptAction;
@@ -47,7 +48,6 @@ use farai_app_server_client::InProcessAppServerClient;
 use farai_app_server_client::InProcessClientStartArgs;
 use farai_app_server_client::RemoteAppServerClient;
 use farai_app_server_client::RemoteAppServerConnectArgs;
-pub use app_server_session::set_cloud_thread_environments;
 pub use farai_app_server_client::RemoteAppServerEndpoint;
 use farai_app_server_client::TypedRequestError;
 #[cfg(feature = "local-harness")]
@@ -67,6 +67,7 @@ use farai_app_server_protocol::ThreadSourceKind;
 use farai_config::CloudConfigBundleLoader;
 use farai_config::ConfigLoadError;
 use farai_config::LoaderOverrides;
+use farai_config::auth_config::AuthConfig;
 use farai_config::format_config_error_with_source;
 use farai_config::types::ResumeCwdMode;
 #[cfg(feature = "local-harness")]
@@ -74,10 +75,9 @@ use farai_core::statsig::ConfigStatsigExt;
 use farai_exec_server::EnvironmentManager;
 use farai_exec_server::ExecServerRuntimeOptions;
 use farai_features::Feature;
-use farai_config::auth_config::AuthConfig;
-use farai_model_provider_info::set_managed_residency_requirement as set_default_client_residency_requirement;
 #[cfg(feature = "local-harness")]
 use farai_login::enforce_login_restrictions;
+use farai_model_provider_info::set_managed_residency_requirement as set_default_client_residency_requirement;
 use farai_protocol::ThreadId;
 use farai_protocol::auth::AuthMode;
 use farai_protocol::config_types::AltScreenMode;
@@ -142,16 +142,15 @@ use tracing_appender::non_blocking;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
 
-pub(crate) use farai_core_config as legacy_core;
 pub(crate) use context_fragments::RecapPrompt;
 #[cfg(feature = "local-harness")]
 pub(crate) use context_fragments::SIDE_BOUNDARY_TITLE;
 pub(crate) use context_fragments::SideConversationPolicy;
+pub(crate) use farai_core_config as legacy_core;
 
 pub(crate) use worktree_startup::ManagedTuiWorktree;
 
 mod activation_key_guard;
-mod context_fragments;
 mod additional_dirs;
 #[cfg(feature = "local-harness")]
 mod analytics;
@@ -181,6 +180,7 @@ mod color;
 mod command_output;
 mod config_panel;
 mod config_update;
+mod context_fragments;
 mod copy_input_guard;
 pub(crate) mod custom_terminal;
 mod device_login;
@@ -602,12 +602,7 @@ async fn start_app_server(
     embedded_network_policy: farai_app_server_client::EmbeddedNetworkPolicy,
 ) -> color_eyre::Result<AppServerClient> {
     if *target == AppServerTarget::Cloud {
-        return cloud_backend::connect_cli(
-            &config,
-            loader_overrides,
-            strict_config,
-        )
-        .await;
+        return cloud_backend::connect_cli(&config, loader_overrides, strict_config).await;
     }
     let connection = if matches!(target, AppServerTarget::Embedded) {
         None
@@ -2516,11 +2511,8 @@ async fn run_ratatui_app(
         // A daemon-backed resume can rebuild Config without the local transport handle.
         let mut cloud_config = config.clone();
         embedded_network_policy.bind_config(&mut cloud_config);
-        let connection = cloud_backend::connect_cli(
-            &cloud_config,
-            loader_overrides.clone(),
-            strict_config,
-        );
+        let connection =
+            cloud_backend::connect_cli(&cloud_config, loader_overrides.clone(), strict_config);
         let result = startup_draft
             .run_until(&mut tui, Box::pin(connection))
             .await;

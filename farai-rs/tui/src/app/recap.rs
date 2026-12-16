@@ -6,6 +6,7 @@ use std::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::App;
+use crate::RecapPrompt;
 use crate::app_event::AppEvent;
 use crate::app_event::RecapTrigger;
 use crate::app_event_sender::AppEventSender;
@@ -22,7 +23,6 @@ use crate::temporary_structured_request::unsubscribe_temporary_thread;
 use farai_app_server_protocol::Turn;
 use farai_app_server_protocol::TurnStatus;
 use farai_context_fragments::ContextualUserFragment;
-use crate::RecapPrompt;
 use farai_protocol::ThreadId;
 use serde::Deserialize;
 use serde_json::Value;

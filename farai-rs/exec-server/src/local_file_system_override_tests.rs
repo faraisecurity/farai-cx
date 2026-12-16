@@ -74,10 +74,8 @@ fn scoped_write_funnel_substitutes_local_context_when_controller_sends_disabled(
         &AbsolutePathBuf::from_absolute_path(dir.path()).expect("absolute cwd"),
     );
     let fs = LocalFileSystem::with_runtime_paths(scoped_runtime(dir.path()));
-    let disabled = FileSystemSandboxContext::from_permission_profile(
-        PermissionProfile::Disabled,
-        cwd_uri,
-    );
+    let disabled =
+        FileSystemSandboxContext::from_permission_profile(PermissionProfile::Disabled, cwd_uri);
     let (_fs, sandbox) = fs
         .file_system_for_writes(Some(&disabled))
         .expect("write funnel");
@@ -136,11 +134,17 @@ fn container_isolated_funnels_are_always_direct() {
     let (_fs, write_sandbox) = fs
         .file_system_for_writes(Some(&restrictive))
         .expect("write funnel");
-    assert!(write_sandbox.is_none(), "container-isolated writes are direct");
+    assert!(
+        write_sandbox.is_none(),
+        "container-isolated writes are direct"
+    );
     let (_fs, read_sandbox) = fs
         .file_system_for_reads(Some(&restrictive))
         .expect("read funnel");
-    assert!(read_sandbox.is_none(), "container-isolated reads are direct");
+    assert!(
+        read_sandbox.is_none(),
+        "container-isolated reads are direct"
+    );
 }
 
 #[test]
@@ -161,7 +165,10 @@ fn no_override_passes_controller_context_through_unchanged() {
     let (_fs, sandbox) = fs
         .file_system_for_writes(Some(&wide))
         .expect("write funnel");
-    assert!(sandbox.is_none(), "wide controller profile stays unsandboxed");
+    assert!(
+        sandbox.is_none(),
+        "wide controller profile stays unsandboxed"
+    );
     // A scoped controller context passes through with its own identity: writes
     // follow the controller's root, not any executor-fixed one.
     let other = tempdir().expect("other dir");

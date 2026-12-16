@@ -753,15 +753,11 @@ impl App {
             });
         });
     }
-
 }
 
-impl super::thread_views::ThreadView {
-}
+impl super::thread_views::ThreadView {}
 
 impl App {
-
-
     /// Process the completed MCP inventory fetch: clear the loading spinner, then
     /// render either the full tool/resource listing or an error into chat history.
     ///
@@ -1343,5 +1339,4 @@ pub(super) async fn write_hook_enabled(
         .await
         .wrap_err("config/batchWrite failed while updating hook enablement in TUI")
 }
-
 

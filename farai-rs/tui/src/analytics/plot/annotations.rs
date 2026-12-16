@@ -112,9 +112,7 @@ impl Renderer<'_> {
                     break;
                 }
             }
-            if occupied
-                .any(|col| buf[(col as u16, label_y as u16)].symbol() != " ")
-            {
+            if occupied.any(|col| buf[(col as u16, label_y as u16)].symbol() != " ") {
                 continue;
             }
             // Use white on dark backgrounds and the terminal foreground on light backgrounds.

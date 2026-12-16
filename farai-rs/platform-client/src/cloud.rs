@@ -289,7 +289,9 @@ pub async fn resolve_cloud_session_endpoint(
     store: &dyn KeyringStore,
     session_override: Option<&str>,
 ) -> anyhow::Result<CloudSessionEndpoint> {
-    Ok(resolve_cloud_session(store, session_override).await?.endpoint)
+    Ok(resolve_cloud_session(store, session_override)
+        .await?
+        .endpoint)
 }
 
 #[cfg(test)]

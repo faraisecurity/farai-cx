@@ -91,9 +91,9 @@ impl LocalFileSystem {
     pub fn with_runtime_paths(runtime_paths: ExecServerRuntimeOptions) -> Self {
         let authority = match &runtime_paths.local_permission_override {
             Some(crate::LocalPermissionOverride::Scoped { cwd, network }) => {
-                LocalFsAuthority::Scoped(Arc::new(crate::process_sandbox::connector_scoped_context(
-                    cwd, *network,
-                )))
+                LocalFsAuthority::Scoped(Arc::new(
+                    crate::process_sandbox::connector_scoped_context(cwd, *network),
+                ))
             }
             Some(crate::LocalPermissionOverride::ContainerIsolated) => {
                 LocalFsAuthority::ContainerIsolated

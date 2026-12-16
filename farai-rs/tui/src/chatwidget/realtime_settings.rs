@@ -265,4 +265,3 @@ impl ChatWidget {
         self.bottom_pane.show_view(Box::new(picker));
     }
 }
-

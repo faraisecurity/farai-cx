@@ -1,9 +1,9 @@
 //! Local project and user identity for persisted new-thread preferences.
 //! Cloud workspace paths and credentials must not determine the host-side preference scope.
 
+use super::*;
 #[cfg(feature = "local-harness")]
 use farai_login::AuthConfigExt as _;
-use super::*;
 
 /// Host inputs for the new-thread preference. A cloud thread's cwd and credentials
 /// belong to the executor and must never determine where this preference is saved.

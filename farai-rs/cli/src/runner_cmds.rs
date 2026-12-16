@@ -9,20 +9,20 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::Context as _;
-use farai_platform_client::client::fetch_auth_config;
 use farai_keyring_store::KeyringStore as _;
+use farai_platform_client::client::fetch_auth_config;
 use farai_platform_client::cloud::http_client;
 use farai_platform_client::credential_store::platform_credential_store;
+use farai_platform_client::runner::RUNNER_SECRET_SERVICE;
 use farai_platform_client::runner::RunnerClient;
 use farai_platform_client::runner::RunnerConfig;
-use farai_platform_client::runner::RUNNER_SECRET_SERVICE;
 use farai_platform_client::runner::delete_runner_config;
 use farai_platform_client::runner::load_runner_config;
 use farai_platform_client::runner::pair_lookup;
 use farai_platform_client::runner::pair_redeem;
+use farai_platform_client::runner::resolve_workspace_dir_name;
 use farai_platform_client::runner::runner_secret_account;
 use farai_platform_client::runner::save_runner_config;
-use farai_platform_client::runner::resolve_workspace_dir_name;
 use farai_websocket_client::WebSocketConnector;
 use futures::StreamExt as _;
 use tokio_tungstenite::tungstenite::Message;
@@ -61,8 +61,9 @@ fn gateway_ws_url(gateway_url: &str) -> String {
 
 /// Load the runner config and secret, or bail with guidance.
 fn load_runner_identity() -> anyhow::Result<(RunnerConfig, String)> {
-    let config = load_runner_config()?
-        .ok_or_else(|| anyhow::anyhow!("this machine is not paired; run `farai runner pair <CODE>` first"))?;
+    let config = load_runner_config()?.ok_or_else(|| {
+        anyhow::anyhow!("this machine is not paired; run `farai runner pair <CODE>` first")
+    })?;
     let store = platform_credential_store()?;
     let account = runner_secret_account(&config.api_url);
     let secret = store
@@ -92,9 +93,7 @@ pub async fn runner_pair(
         },
     };
     if load_runner_config()?.is_some() {
-        anyhow::bail!(
-            "this machine is already paired as a runner; `farai runner unpair` first"
-        );
+        anyhow::bail!("this machine is already paired as a runner; `farai runner unpair` first");
     }
     let http = http_client();
     let lookup = pair_lookup(&http, &api_url, code).await?;
@@ -122,7 +121,9 @@ pub async fn runner_pair(
         eprint!("type \"yes\" to continue: ");
         std::io::stderr().flush().ok();
         let mut line = String::new();
-        std::io::stdin().read_line(&mut line).context("reading consent")?;
+        std::io::stdin()
+            .read_line(&mut line)
+            .context("reading consent")?;
         if line.trim() != "yes" {
             anyhow::bail!("not consented; nothing paired");
         }
@@ -171,7 +172,9 @@ pub async fn runner_status() -> anyhow::Result<()> {
         }
         Err(err) => {
             println!("runner is paired locally but the server rejects it: {err}");
-            println!("(revoked runners must be paired again; `farai runner unpair` clears local state)");
+            println!(
+                "(revoked runners must be paired again; `farai runner unpair` clears local state)"
+            );
         }
     }
     Ok(())
@@ -185,7 +188,10 @@ pub async fn runner_unpair() -> anyhow::Result<()> {
         eprintln!("warning: server-side revocation failed ({err}); clearing local state anyway");
     }
     let store = platform_credential_store()?;
-    let _ = store.delete(RUNNER_SECRET_SERVICE, &runner_secret_account(&config.api_url));
+    let _ = store.delete(
+        RUNNER_SECRET_SERVICE,
+        &runner_secret_account(&config.api_url),
+    );
     delete_runner_config()?;
     println!("unpaired; the runner is revoked and local state is deleted");
     Ok(())
@@ -202,17 +208,13 @@ struct Attachment {
 
 /// `farai runner start`: hold the control socket and serve attachments
 /// until Ctrl-C. Reconnects with backoff when the socket drops.
-pub async fn runner_start(
-    workdir: Option<PathBuf>,
-    no_network: bool,
-) -> anyhow::Result<()> {
+pub async fn runner_start(workdir: Option<PathBuf>, no_network: bool) -> anyhow::Result<()> {
     let (config, secret) = load_runner_identity()?;
     let workdir = match workdir {
         Some(dir) => dir,
         None => std::env::current_dir().context("current directory")?,
     };
-    std::fs::create_dir_all(&workdir)
-        .with_context(|| format!("creating {}", workdir.display()))?;
+    std::fs::create_dir_all(&workdir).with_context(|| format!("creating {}", workdir.display()))?;
     println!(
         "runner `{}` online loop starting; workspaces live under {}",
         config.name,
@@ -230,11 +232,16 @@ pub async fn runner_start(
                 return Ok(());
             }
             ControlOutcome::Revoked => {
-                println!("this runner was revoked; the control socket is closed. Unpair and pair again to use this machine.");
+                println!(
+                    "this runner was revoked; the control socket is closed. Unpair and pair again to use this machine."
+                );
                 return Ok(());
             }
             ControlOutcome::Dropped(reason) => {
-                println!("control socket dropped ({reason}); reconnecting in {}s", backoff.as_secs());
+                println!(
+                    "control socket dropped ({reason}); reconnecting in {}s",
+                    backoff.as_secs()
+                );
                 tokio::time::sleep(backoff).await;
                 backoff = (backoff * 2).min(Duration::from_secs(30));
             }
@@ -284,7 +291,10 @@ async fn control_connection(
         Err(err) => return ControlOutcome::Dropped(format!("ws connector: {err}")),
     };
     let (socket, _) = match connector
-        .connect(request, tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default())
+        .connect(
+            request,
+            tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default(),
+        )
         .await
     {
         Ok(pair) => pair,

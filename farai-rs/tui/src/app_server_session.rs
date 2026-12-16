@@ -47,6 +47,7 @@ pub(crate) use side_chat_history::side_chat_prompt_preview;
 pub(crate) use startup_launch::StartupLaunchChoices;
 pub(crate) use thread_list::discovery_originators;
 
+use crate::SideConversationPolicy;
 use crate::app_event::PermissionProfileSelection;
 use crate::app_event_sender::AppEventSender;
 use crate::bottom_pane::FeedbackAudience;
@@ -158,7 +159,6 @@ use farai_app_server_protocol::TurnStatus;
 use farai_app_server_protocol::TurnSteerParams;
 use farai_app_server_protocol::TurnSteerResponse;
 use farai_app_server_protocol::UserInput;
-use crate::SideConversationPolicy;
 use farai_otel::TelemetryAuthMode;
 use farai_protocol::ThreadId;
 use farai_protocol::approvals::GuardianAssessmentEvent;

@@ -9,9 +9,9 @@ pub mod client;
 pub mod cloud;
 pub mod config;
 pub mod credential_store;
-pub mod runner;
 pub mod credentials;
 pub mod oidc;
+pub mod runner;
 
 pub use client::AuthConfig;
 pub use client::ExchangeResult;

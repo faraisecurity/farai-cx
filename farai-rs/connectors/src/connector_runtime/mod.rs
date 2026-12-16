@@ -103,9 +103,7 @@ pub fn connector_runtime_context_key(
     auth: Option<ConnectorAuthIdentity>,
 ) -> ConnectorRuntimeContextKey {
     let account_id = auth.as_ref().and_then(|auth| auth.account_id.clone());
-    let chatgpt_user_id = auth
-        .as_ref()
-        .and_then(|auth| auth.chatgpt_user_id.clone());
+    let chatgpt_user_id = auth.as_ref().and_then(|auth| auth.chatgpt_user_id.clone());
     if auth.is_some_and(|auth| auth.is_workspace_account) {
         ConnectorRuntimeContextKey::workspace(account_id, chatgpt_user_id)
     } else {

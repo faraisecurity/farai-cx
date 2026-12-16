@@ -178,8 +178,7 @@ impl App {
             (None, None)
         } else {
             // Trying a model must not enable or disable a saved preference.
-            if widget.service_tier_for(model).as_deref() != widget.current_service_tier()
-            {
+            if widget.service_tier_for(model).as_deref() != widget.current_service_tier() {
                 return None;
             }
             // Both modes share the model. Keep their separate efforts when supported.

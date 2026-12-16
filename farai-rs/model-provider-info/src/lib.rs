@@ -987,7 +987,6 @@ pub fn provider_uses_first_party_auth_path(provider: &ModelProviderInfo) -> bool
 #[path = "model_provider_info_tests.rs"]
 mod tests;
 
-
 pub const DEFAULT_CHATGPT_BASE_URL: &str = "https://chatgpt.com/backend-api/";
 const FEDRAMP_CHATGPT_BASE_URL: &str = "https://gov.chatgpt.com/backend-api/";
 

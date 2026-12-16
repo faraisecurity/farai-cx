@@ -6,15 +6,15 @@ use farai_app_server_client::EnvironmentSelection;
 use farai_app_server_protocol::SortDirection;
 // Imported directly rather than via `use super::*`: the lib.rs glob gates
 // these behind `local-harness`, which the public-client export strips.
-use farai_app_server_protocol::ThreadListParams;
-use farai_app_server_protocol::ThreadListResponse;
-use farai_app_server_protocol::ThreadSortKey;
-use farai_app_server_protocol::ThreadSourceKind;
 use farai_app_server_client::RemoteAppServerClient;
 use farai_app_server_client::RemoteAppServerConnectArgs;
 use farai_app_server_client::RemoteAppServerEndpoint;
 #[cfg(feature = "local-harness")]
 use farai_app_server_client::cloud_backend;
+use farai_app_server_protocol::ThreadListParams;
+use farai_app_server_protocol::ThreadListResponse;
+use farai_app_server_protocol::ThreadSortKey;
+use farai_app_server_protocol::ThreadSourceKind;
 
 pub(super) async fn run(
     cli: Cli,
@@ -95,7 +95,15 @@ pub(super) async fn run(
         .await?,
     );
     let environments = resolve_execution_environments(&client, &cloud, &cli.env).await?;
-    run_turn(client, turn, model, effort, /*environment*/ None, environments).await
+    run_turn(
+        client,
+        turn,
+        model,
+        effort,
+        /*environment*/ None,
+        environments,
+    )
+    .await
 }
 
 /// Resolves the `thread/start`/`turn/start` environment selection for remote
@@ -115,11 +123,16 @@ async fn resolve_execution_environments(
         Some((platform, session_id)) => {
             let mut available = platform.list_environments(session_id).await?;
             farai_app_server_client::session_environments::attach_requested_runners(
-                platform, session_id, &mut available, requested,
+                platform,
+                session_id,
+                &mut available,
+                requested,
             )
             .await
             .map_err(|message| anyhow::anyhow!(message))?;
-            resolve_session_environments(client, &available, requested).await.map_err(|error| anyhow::anyhow!("{error}"))?
+            resolve_session_environments(client, &available, requested)
+                .await
+                .map_err(|error| anyhow::anyhow!("{error}"))?
         }
         None if !requested.is_empty() => {
             let bare: Vec<EnvironmentInfo> = requested
@@ -132,7 +145,9 @@ async fn resolve_execution_environments(
                     runner_id: None,
                 })
                 .collect();
-            resolve_session_environments(client, &bare, requested).await.map_err(|error| anyhow::anyhow!("{error}"))?
+            resolve_session_environments(client, &bare, requested)
+                .await
+                .map_err(|error| anyhow::anyhow!("{error}"))?
         }
         None => return Ok(None),
     };
@@ -192,13 +207,9 @@ pub(super) async fn run_cloud(
     loader_overrides: LoaderOverrides,
     strict_config: bool,
 ) -> anyhow::Result<()> {
-    let client = cloud_backend::connect_cli(
-        config,
-        loader_overrides,
-        strict_config,
-    )
-    .await
-    .map_err(|err| anyhow::anyhow!("{err}"))?;
+    let client = cloud_backend::connect_cli(config, loader_overrides, strict_config)
+        .await
+        .map_err(|err| anyhow::anyhow!("{err}"))?;
     let environment = match saved_environment {
         Some(id) => Some(EnvironmentSelection::Saved(id)),
         None if turn.resume == RemoteResume::New => {
@@ -208,7 +219,15 @@ pub(super) async fn run_cloud(
         }
         None => None,
     };
-    run_turn(client, turn, model, /*effort*/ None, environment, /*environments*/ None).await
+    run_turn(
+        client,
+        turn,
+        model,
+        /*effort*/ None,
+        environment,
+        /*environments*/ None,
+    )
+    .await
 }
 
 pub(super) struct PreparedTurn {
@@ -247,10 +266,7 @@ pub(super) fn prepare(
                 // cannot apply, so it is a no-op here.
                 RemoteResume::Last
             } else {
-                anyhow::ensure!(
-                    !args.all,
-                    "remote resume requires a thread UUID"
-                );
+                anyhow::ensure!(!args.all, "remote resume requires a thread UUID");
                 let id = args
                     .session_id
                     .filter(|id| Uuid::parse_str(id).is_ok())

@@ -21,7 +21,10 @@ fn default_selects_paired_runners_before_connectors() {
         environment("r2", "runner-1", "runner", "paired"),
     ];
     let selected = select_paired_environments(&available, &[]).expect("paired selection");
-    let ids: Vec<_> = selected.iter().map(|environment| environment.id.as_str()).collect();
+    let ids: Vec<_> = selected
+        .iter()
+        .map(|environment| environment.id.as_str())
+        .collect();
     assert_eq!(ids, ["r1", "r2", "c1", "c2"]);
 }
 
@@ -52,7 +55,10 @@ fn requested_names_and_ids_select_in_order() {
     ];
     let requested = vec!["laptop".to_string(), "r1".to_string()];
     let selected = select_paired_environments(&available, &requested).expect("named selection");
-    let ids: Vec<_> = selected.iter().map(|environment| environment.id.as_str()).collect();
+    let ids: Vec<_> = selected
+        .iter()
+        .map(|environment| environment.id.as_str())
+        .collect();
     assert_eq!(ids, ["c1", "r1"]);
 }
 
@@ -84,5 +90,8 @@ fn unknown_environment_errors_listing_available_names() {
 fn unknown_environment_with_none_available() {
     let requested = vec!["anything".to_string()];
     let error = select_paired_environments(&[], &requested).expect_err("nothing selectable");
-    assert!(error.contains("available paired environments: none"), "{error}");
+    assert!(
+        error.contains("available paired environments: none"),
+        "{error}"
+    );
 }

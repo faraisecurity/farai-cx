@@ -122,9 +122,15 @@ pub async fn pair_lookup(
         .send()
         .await?;
     if !response.status().is_success() {
-        anyhow::bail!("pairing code lookup failed: {}", error_message(response).await);
+        anyhow::bail!(
+            "pairing code lookup failed: {}",
+            error_message(response).await
+        );
     }
-    response.json::<PairLookup>().await.context("invalid lookup response")
+    response
+        .json::<PairLookup>()
+        .await
+        .context("invalid lookup response")
 }
 
 /// Redeem a pairing code. Single use; the secret is returned exactly once.
@@ -148,7 +154,10 @@ pub async fn pair_redeem(
     if !response.status().is_success() {
         anyhow::bail!("pairing failed: {}", error_message(response).await);
     }
-    response.json::<PairSuccess>().await.context("invalid pair response")
+    response
+        .json::<PairSuccess>()
+        .await
+        .context("invalid pair response")
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -191,7 +200,10 @@ impl RunnerClient {
         if !response.status().is_success() {
             anyhow::bail!("runner status failed: {}", error_message(response).await);
         }
-        response.json::<RunnerSelf>().await.context("invalid runner self response")
+        response
+            .json::<RunnerSelf>()
+            .await
+            .context("invalid runner self response")
     }
 
     /// Revoke this runner server-side (`farai runner unpair`).
@@ -212,7 +224,9 @@ impl RunnerClient {
     pub async fn environment_token(&self, environment_id: &str) -> anyhow::Result<String> {
         let response = self
             .http
-            .post(self.url(&format!("/v1/runners/self/environments/{environment_id}/token")))
+            .post(self.url(&format!(
+                "/v1/runners/self/environments/{environment_id}/token"
+            )))
             .bearer_auth(&self.secret)
             .send()
             .await?;
@@ -269,7 +283,11 @@ pub fn workspace_key(session_id: &str) -> String {
 /// `<slug>-<key>`: the per-workspace directory name a runner daemon uses
 /// under its workdir when creating a fresh directory.
 pub fn workspace_dir_name(session_name: &str, session_id: &str) -> String {
-    format!("{}-{}", workspace_slug(session_name), workspace_key(session_id))
+    format!(
+        "{}-{}",
+        workspace_slug(session_name),
+        workspace_key(session_id)
+    )
 }
 
 /// Pick the workspace directory under `workdir` for a session: reuse an

@@ -80,7 +80,11 @@ fn auto_loads_from_file_when_keyring_has_no_entry() {
     let dir = tempfile::tempdir().unwrap();
     let file_store = store_with(StoreMode::File, dir.path(), Arc::new(FailingKeyring));
     file_store.save("svc", "acct", "file-value").unwrap();
-    let store = store_with(StoreMode::Auto, dir.path(), Arc::new(MockKeyringStore::default()));
+    let store = store_with(
+        StoreMode::Auto,
+        dir.path(),
+        Arc::new(MockKeyringStore::default()),
+    );
     assert_eq!(
         store.load("svc", "acct").unwrap(),
         Some("file-value".into()),

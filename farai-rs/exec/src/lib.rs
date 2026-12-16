@@ -390,7 +390,12 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
     let cloud_is_default = cfg!(not(feature = "local-harness")) && !cli.cloud.enabled;
     if cli.session.is_some() || cloud_is_default {
         let target = cloud::cloud_session_target(cli.session.clone()).await?;
-        return remote::run(cli, target.endpoint, Some((target.client, target.session_id))).await;
+        return remote::run(
+            cli,
+            target.endpoint,
+            Some((target.client, target.session_id)),
+        )
+        .await;
     }
     #[cfg(not(feature = "local-harness"))]
     {
@@ -405,7 +410,9 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
             );
         }
         if !cli.env.is_empty() {
-            anyhow::bail!("--env selects cloud session execution environments and requires a cloud session or --remote");
+            anyhow::bail!(
+                "--env selects cloud session execution environments and requires a cloud session or --remote"
+            );
         }
         if let Err(err) = set_default_originator("farai_exec".to_string()) {
             tracing::warn!(?err, "Failed to set codex exec originator override {err:?}");
