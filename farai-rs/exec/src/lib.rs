@@ -385,9 +385,11 @@ pub async fn run_main(cli: Cli, arg0_paths: Arg0DispatchPaths) -> anyhow::Result
         return remote::run(cli, endpoint, /*cloud*/ None).await;
     }
     // Cloud target (ADR 0009): `--session` always selects a cloud session; in
-    // the public build the cloud is the default target when no --remote is
-    // given at all.
-    let cloud_is_default = cfg!(not(feature = "local-harness")) && !cli.cloud.enabled;
+    // the public build, and in any build logged in to a platform, the cloud is
+    // the default target when no --remote is given at all.
+    let cloud_is_default = (cfg!(not(feature = "local-harness"))
+        || farai_platform_client::config::platform_logged_in())
+        && !cli.cloud.enabled;
     if cli.session.is_some() || cloud_is_default {
         let target = cloud::cloud_session_target(cli.session.clone()).await?;
         return remote::run(

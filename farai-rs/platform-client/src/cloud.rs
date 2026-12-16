@@ -4,6 +4,7 @@
 use crate::client::ExchangeResult;
 use crate::client::OrgMembership;
 use crate::client::PlatformClient;
+use crate::client::ProjectInfo;
 use crate::client::exchange_zitadel_token;
 use crate::client::fetch_auth_config;
 use crate::config::CloudConfig;
@@ -264,12 +265,10 @@ pub async fn resolve_cloud_session(
     let session_id = match session_override {
         Some(id) => id.to_string(),
         None => {
-            let project = fresh.config.default_project.clone().ok_or_else(|| {
-                anyhow::anyhow!(
-                    "no default project configured; run `farai projects use <id>` \
-                     (or `farai platform projects use <id>`) first, or pass --session <id>"
-                )
-            })?;
+            let project = match fresh.config.default_project.clone() {
+                Some(project) => project,
+                None => default_project_from_list(&client.list_projects().await?)?,
+            };
             client.create_session(&project).await?.id
         }
     };
@@ -281,6 +280,33 @@ pub async fn resolve_cloud_session(
         },
         client,
     })
+}
+
+/// Without a configured default project, the only attested project is the
+/// unambiguous choice; otherwise the error lists the candidates.
+fn default_project_from_list(projects: &[ProjectInfo]) -> anyhow::Result<String> {
+    let attested: Vec<&ProjectInfo> = projects
+        .iter()
+        .filter(|p| p.attested_at.is_some())
+        .collect();
+    match attested.as_slice() {
+        [only] => Ok(only.id.clone()),
+        [] => anyhow::bail!(
+            "no attested project yet; create and attest one in the web app or with \
+             `farai platform projects create <name>` and `farai platform projects attest <id>`"
+        ),
+        many => {
+            let list = many
+                .iter()
+                .map(|p| format!("  {}  {}", p.id, p.name))
+                .collect::<Vec<_>>()
+                .join("\n");
+            anyhow::bail!(
+                "no default project configured; pick one with \
+                 `farai platform projects use <id>`, or pass --session <id>:\n{list}"
+            )
+        }
+    }
 }
 
 /// Resolve which cloud session a command should attach to: the explicit
@@ -381,5 +407,23 @@ mod tests {
         assert_eq!(stored.refresh_token, "rt-rotated");
         assert_eq!(stored.access_token.as_deref(), Some("platform-fresh"));
         assert_eq!(stored.access_token_expires_at, Some(9999999999));
+    }
+
+    #[test]
+    fn default_project_picks_the_only_attested_one() {
+        let project = |id: &str, attested: bool| ProjectInfo {
+            id: id.into(),
+            name: format!("name-{id}"),
+            attested_at: attested.then(|| "2026-01-01T00:00:00Z".into()),
+        };
+        assert_eq!(
+            default_project_from_list(&[project("a", false), project("b", true)]).unwrap(),
+            "b"
+        );
+        assert!(default_project_from_list(&[project("a", false)]).is_err());
+        let err = default_project_from_list(&[project("a", true), project("b", true)])
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("farai platform projects use") && err.contains("name-b"));
     }
 }

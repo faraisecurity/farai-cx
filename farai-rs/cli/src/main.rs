@@ -2929,9 +2929,11 @@ async fn run_interactive_tui(
         Some(endpoint) => Some(endpoint),
         None => {
             // Cloud target (ADR 0009): `--session` always picks a cloud
-            // session; in the public build the cloud is the default target.
-            let cloud_is_default =
-                cfg!(not(feature = "local-harness")) && !interactive.cloud.enabled;
+            // session; the cloud is the default target in the public build
+            // and in any build once the machine has logged in to a platform.
+            let cloud_is_default = (cfg!(not(feature = "local-harness"))
+                || farai_platform_client::config::platform_logged_in())
+                && !interactive.cloud.enabled;
             if interactive.session.is_some() || cloud_is_default {
                 match resolve_cloud_tui_endpoint(interactive.session.clone(), &interactive.env)
                     .await

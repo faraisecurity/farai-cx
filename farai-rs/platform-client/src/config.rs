@@ -54,6 +54,13 @@ pub fn load_cloud_config() -> anyhow::Result<Option<CloudConfig>> {
     load_cloud_config_from(&cloud_config_path(home.as_path()))
 }
 
+/// Whether this machine has logged in to a farai platform (`cloud.toml`
+/// exists): such builds target the cloud by default even when they carry the
+/// local harness.
+pub fn platform_logged_in() -> bool {
+    matches!(load_cloud_config(), Ok(Some(_)))
+}
+
 pub fn save_cloud_config(config: &CloudConfig) -> anyhow::Result<()> {
     let home = farai_utils_home_dir::find_codex_home()?;
     std::fs::create_dir_all(home.as_path())?;
